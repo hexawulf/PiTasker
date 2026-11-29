@@ -71,6 +71,16 @@ test("landing Sign in opens /login, and the login title links back", async ({ br
   await ctx.close();
 });
 
+test("landing links to the isolated public demo", async ({ browser }) => {
+  const { ctx, page, foreign } = await signedOut(browser);
+  await page.goto("/");
+  await page.getByRole("link", { name: "Try the interactive demo" }).click();
+  await expect(page).toHaveURL(/\/demo$/);
+  await expect(page.getByTestId("demo-banner")).toBeVisible();
+  expect(foreign()).toEqual([]);
+  await ctx.close();
+});
+
 test("signed-out deep link still goes to /login", async ({ browser }) => {
   const { ctx, page } = await signedOut(browser);
   await page.goto("/fleet");

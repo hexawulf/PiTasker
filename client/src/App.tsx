@@ -11,10 +11,22 @@ import { queryClient } from "@/lib/api";
 import { ShortcutsProvider } from "@/shortcuts/use-shortcuts";
 
 const LoginPage = lazy(() => import("@/pages/login"));
+const DemoPage = lazy(() => import("@/pages/demo"));
 // Public landing page for signed-out visitors on "/" (own chunk: signed-in users never load it).
 const LandingPage = lazy(() => import("@/pages/landing"));
 
 function Routes() {
+  return (
+    <Switch>
+      <Route path="/demo">
+        <Suspense fallback={<div className="min-h-screen bg-pi-dark" aria-busy="true" />}><DemoPage /></Suspense>
+      </Route>
+      <Route><AuthenticatedRoutes /></Route>
+    </Switch>
+  );
+}
+
+function AuthenticatedRoutes() {
   const { user, isLoading } = useAuth();
   if (isLoading) return <div className="min-h-screen bg-pi-dark" aria-busy="true" />;
   if (!user) {
