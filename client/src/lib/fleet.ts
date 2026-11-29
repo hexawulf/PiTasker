@@ -27,7 +27,7 @@ export type Row = {
   hints: { kind: HintKind; message: string }[];
 };
 
-export const UP = new Set(["online", "stale"]);
+export const UP = new Set(["online", "update-available", "stale"]);
 
 const RUN_PARTS_WHEN: Record<string, string> = {
   "cron.hourly": "hourly (run-parts)",

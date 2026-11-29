@@ -3,6 +3,21 @@
 All notable changes to PiTasker. Versions follow semver per phase
 (docs/plans/2.0.md): 2.0.0 = P1 + P2.
 
+## [3.0.0] — 2026-11-29
+
+### Added
+- Public `/demo` page with synthetic tasks, run history, and fleet data. It bypasses auth and makes no API requests.
+- Tag-triggered release workflow that builds the hub and agent, publishes a CycloneDX SBOM and checksums, and attests the release assets.
+- Mermaid architecture and trust-boundary diagram, plus a short public demo path in the README.
+
+### Changed
+- Hub v3 remains compatible with protocol-compatible 2.x agents and labels them `update available`.
+- Upgrade to React 19, Express 5, and Tailwind CSS 4; preserve the `--pi-*` theme tokens.
+- Compact the minimum height of short log views.
+
+### Security
+- Fixes for findings `secrets-001` and `logging-001` are included from the security audit branch.
+
 ## [2.4.2] — 2026-11-24 (own domain: pitasker.dev)
 
 ### Changed

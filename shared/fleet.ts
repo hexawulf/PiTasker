@@ -126,10 +126,11 @@ export type EnvLine = z.infer<typeof EnvLineSchema>;
  * online           answered with a valid snapshot
  * offline          no answer (refused, timeout, DNS) — last saved snapshot shown
  * auth-error       401/403/429 — wrong or missing token
- * version-mismatch agent's major version differs from the hub's
+ * update-available compatible older protocol, with full data shown
+ * version-mismatch incompatible protocol or agent major version
  * stale            answered, but the snapshot is older than 10 min (agent clock or cache stuck)
  */
-export type FleetHostStatus = "online" | "offline" | "auth-error" | "version-mismatch" | "stale";
+export type FleetHostStatus = "online" | "offline" | "auth-error" | "update-available" | "version-mismatch" | "stale";
 
 export type FleetHost = {
   id: string;

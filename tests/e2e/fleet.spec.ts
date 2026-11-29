@@ -15,7 +15,8 @@ test.beforeEach(async ({ page }) => {
 test("host chips: status, zone, production, offline 'as of', wrong token", async ({ page }) => {
   await expect(chip(page, "local")).toHaveAttribute("data-status", "online");
   await expect(chip(page, "local")).toContainText("Asia/Taipei");
-  await expect(chip(page, "beta")).toHaveAttribute("data-status", "online");
+  await expect(chip(page, "beta")).toHaveAttribute("data-status", "update-available");
+  await expect(chip(page, "beta")).toContainText("update available");
   await expect(chip(page, "beta")).toContainText("Europe/Berlin");
   await expect(chip(page, "gamma")).toContainText("Asia/Singapore");
   await expect(chip(page, "gamma")).toContainText("production");

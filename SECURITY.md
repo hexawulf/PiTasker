@@ -2,19 +2,22 @@
 
 ## Supported versions
 
-Only the latest release gets security fixes.
+PiTasker 3.x is the supported release line. The latest 2.x release remains
+supported through the 3.0.0 release transition; after 3.0.0 is published,
+2.x no longer receives security fixes.
 
 | Version | Supported |
 |---|---|
-| latest 2.x | yes |
-| < 2.0 | no |
+| 3.x | yes |
+| 2.4.2 | through 3.0.0 release transition |
+| < 2.4.2 | no |
 
 ## Reporting a vulnerability
 
-Please don't put details in a public issue. Use GitHub's private reporting
-(the repository's **Security** tab → *Report a vulnerability*) when it is
-offered; otherwise open an issue that only asks for a private channel, with
-no details, and you'll get one.
+Please don't put details in a public issue. Use the repository's **Security**
+tab → **Report a vulnerability** to submit a private vulnerability report.
+If private reporting is unavailable, open an issue that only asks for a
+private channel and contains no details.
 
 Include the version (the About dialog shows it), what an attacker can do,
 and the steps to reproduce. The maintainer aims to reply within a week; a

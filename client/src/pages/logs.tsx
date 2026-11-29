@@ -51,7 +51,7 @@ export default function LogsPage() {
         </div>
       </div>
       {files.isError && <p className="text-pi-error">Cannot list logs: {(files.error as Error).message}</p>}
-      <pre className="max-h-[70vh] min-h-[12rem] overflow-auto whitespace-pre-wrap break-all rounded-xl bg-pi-terminal-bg p-4 font-mono text-xs text-pi-terminal-text" tabIndex={0} data-testid="log-content">
+      <pre className="max-h-[70vh] min-h-[8rem] overflow-auto whitespace-pre-wrap break-all rounded-xl bg-pi-terminal-bg p-4 font-mono text-xs text-pi-terminal-text" tabIndex={0} data-testid="log-content">
         {content.data?.content || <span className="text-pi-terminal-muted">{file ? "(empty)" : "Select a log file."}</span>}
       </pre>
     </section>

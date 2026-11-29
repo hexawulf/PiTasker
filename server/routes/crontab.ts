@@ -103,14 +103,18 @@ router.get(
 router.get(
   "/backups/:name",
   wrap(async (req, res) => {
-    res.json({ name: req.params.name, text: readBackup(req.params.name) });
+    const name = req.params.name;
+    if (typeof name !== "string") return res.status(404).json({ message: "Backup not found" });
+    res.json({ name, text: readBackup(name) });
   }),
 );
 
 router.post(
   "/backups/:name/restore",
   wrap(async (req, res) => {
-    const text = readBackup(req.params.name);
+    const name = req.params.name;
+    if (typeof name !== "string") return res.status(404).json({ message: "Backup not found" });
+    const text = readBackup(name);
     const opts = writeOpts(req);
     const r = await mutateCrontab(() => text, opts);
     if (!opts.dryRun) invalidateCrontabCache();

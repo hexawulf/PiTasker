@@ -164,6 +164,7 @@ export default function Landing() {
                 <GitHubMark className="h-4 w-4" /> View on GitHub
               </a>
             </div>
+            <Link href="/demo" className="mt-4 inline-block text-sm font-semibold text-pi-accent-text underline underline-offset-4 hover:text-pi-text">Try the interactive demo</Link>
           </div>
           <TasksPreview />
         </section>

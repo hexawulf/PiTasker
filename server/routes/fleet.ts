@@ -44,7 +44,7 @@ export function fleetRoutes(getHub: () => FleetHub = hubFromEnv) {
     "/api/fleet/:host",
     wrap(async (req, res) => {
       const id = req.params.host;
-      if (!/^[a-z0-9-]{1,32}$/.test(id) || !getHub().has(id)) return res.status(404).json({ message: "No such host" });
+      if (typeof id !== "string" || !/^[a-z0-9-]{1,32}$/.test(id) || !getHub().has(id)) return res.status(404).json({ message: "No such host" });
       res.setHeader("Cache-Control", "no-store");
       res.json(await getHub().one(id, force(req)));
     }),
