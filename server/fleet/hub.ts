@@ -171,7 +171,8 @@ export function createFleetHub(o: FleetHubOptions) {
     const hubMajor = major(o.hubVersion);
     const agentMajor = major(snap.agentVersion);
     const generatedMs = Date.parse(snap.generatedAt);
-    if (hubMajor && agentMajor && hubMajor !== agentMajor) s.status = "version-mismatch";
+    if (hubMajor === "3" && agentMajor === "2") s.status = "update-available";
+    else if (hubMajor && agentMajor && hubMajor !== agentMajor) s.status = "version-mismatch";
     else if (Number.isNaN(generatedMs) || now() - generatedMs > staleMs) s.status = "stale";
     else s.status = "online";
   }

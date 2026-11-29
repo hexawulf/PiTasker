@@ -38,7 +38,7 @@ mkdir -p "$E2E"; chmod 700 "$E2E"
 cd "$ROOT"
 npx vite build --outDir "$OUT/public" --emptyOutDir >"$E2E/build.log" 2>&1
 npx esbuild server/index.ts --platform=node --packages=external --bundle --format=esm --outdir="$OUT" >>"$E2E/build.log" 2>&1
-node scripts/build-agent.mjs --outdir "$OUT" >>"$E2E/build.log" 2>&1
+PITASKER_E2E=1 PITASKER_E2E_AGENT_VERSION=2.4.2 node scripts/build-agent.mjs --outdir "$OUT" >>"$E2E/build.log" 2>&1
 
 # Fake crontab, state, logs, a bin.git with one committed script.
 mkdir -p "$E2E/fake-bin" "$E2E/state" "$E2E/logs"
@@ -105,7 +105,7 @@ env PATH="$E2E/fake-bin:$PATH" FAKE_CRONTAB_FILE="$E2E/crontab" FAKE_CRONTAB_LOG
   PITASKER_HOST_TOKEN_BETA="$AGENT_TOKEN" PITASKER_HOST_TOKEN_GAMMA="$AGENT_TOKEN" PITASKER_HOST_TOKEN_DELTA="$AGENT_TOKEN" \
   PITASKER_HOST_TOKEN_BADTOKEN="wrong-token-test-only-0123456789abcdef" \
   PITASKER_HOST_LABELS="beta=beta (Berlin),gamma=gamma (Singapore),delta=delta (offline),badtoken=bad token" \
-  PITASKER_HOST_PRODUCTION=gamma PITASKER_BIN_MASTER=beta \
+  PITASKER_HOST_PRODUCTION=gamma PITASKER_BIN_MASTER=beta PITASKER_TEST_HUB_VERSION=3.0.0 \
   NODE_ENV=production CSP_ENFORCE=true PORT="$PORT" HOST=127.0.0.1 DATABASE_URL="$DB_URL" \
   SESSION_SECRET="e2e-session-secret-test-only-0123456789abcdef" \
   node "$OUT/index.js"

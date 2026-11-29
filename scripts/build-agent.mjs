@@ -17,6 +17,9 @@ import { build } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+const compatibilityVersion = process.env.PITASKER_E2E === "1" && /^2\.\d+\.\d+$/.test(process.env.PITASKER_E2E_AGENT_VERSION || "")
+  ? process.env.PITASKER_E2E_AGENT_VERSION
+  : pkg.version;
 const oi = process.argv.indexOf("--outdir");
 const outdir = oi > 0 ? path.resolve(process.argv[oi + 1]) : path.join(root, "dist");
 const outfile = path.join(outdir, "agent.mjs");
@@ -35,8 +38,8 @@ const r = await build({
   format: "esm",
   target: ["node22"],
   alias: { "@shared": path.join(root, "shared") },
-  define: { __PITASKER_VERSION__: JSON.stringify(pkg.version) },
-  banner: { js: `// PiTasker agent ${pkg.version} (${commit.slice(0, 7)}) — built by scripts/build-agent.mjs; do not edit.` },
+  define: { __PITASKER_VERSION__: JSON.stringify(compatibilityVersion) },
+  banner: { js: `// PiTasker agent ${compatibilityVersion} (${commit.slice(0, 7)}) — built by scripts/build-agent.mjs; do not edit.` },
   legalComments: "none",
   metafile: true,
   logLevel: "warning",

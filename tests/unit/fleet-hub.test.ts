@@ -126,6 +126,18 @@ describe("fleet hub", () => {
     expect(r.hosts[1].snapshot).toBeNull(); // never shows data it couldn't validate
   });
 
+  it("a 3.x hub keeps compatible 2.x agents and shows an update notice", async () => {
+    const hub = make([host("old"), host("current")], (url) =>
+      json(snap({ agentVersion: url.includes("old.") ? "2.9.9" : "3.0.0" })),
+      { hubVersion: "3.0.0" },
+    );
+    const r = await hub.list();
+    expect(r.hosts.slice(1).map((h) => [h.status, h.version, h.snapshot?.agentVersion])).toEqual([
+      ["update-available", "2.9.9", "2.9.9"],
+      ["online", "3.0.0", "3.0.0"],
+    ]);
+  });
+
   it("caps the body at 1 MB (content-length or streamed)", async () => {
     const big = "x".repeat(2048);
     const hub = make([host("a"), host("b")], (url) =>

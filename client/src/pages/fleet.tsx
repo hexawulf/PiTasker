@@ -30,6 +30,7 @@ const STATUS: Record<FleetHost["status"], { label: string; dot: string }> = {
   stale: { label: "stale data", dot: "bg-pi-warning" },
   offline: { label: "offline", dot: "bg-pi-error" },
   "auth-error": { label: "token rejected", dot: "bg-pi-error" },
+  "update-available": { label: "update available", dot: "bg-pi-warning" },
   "version-mismatch": { label: "version mismatch", dot: "bg-pi-warning" },
 };
 
