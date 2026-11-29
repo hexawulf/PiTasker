@@ -23,9 +23,11 @@ type Layer = {
   name?: string;
   handle?: { stack?: Layer[] };
   regexp?: RegExp;
+  rawPath?: string;
 };
 
 function mountPath(layer: Layer): string {
+  if (layer.rawPath !== undefined) return layer.rawPath === "/" ? "" : layer.rawPath;
   const src = layer.regexp?.source ?? "";
   if (src === "^\\/?(?=\\/|$)" || src === "^\\/?$") return "";
   return src
@@ -53,7 +55,7 @@ let routes: string[] = [];
 beforeAll(async () => {
   const app = createApp({ sessionSecret: "route-auth-test-secret-0123456789" });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  routes = listRoutes((app as any)._router.stack).filter((r) => r.split(" ")[1].startsWith("/api"));
+  routes = listRoutes((app as any).router.stack).filter((r) => r.split(" ")[1].startsWith("/api"));
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });

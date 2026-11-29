@@ -75,7 +75,7 @@ export function createApp(opts: AppOptions = {}): Express {
       if (/\/assets\//.test(file)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     } }));
     const indexHtml = path.join(opts.staticDir, "index.html");
-    app.get("*", (_req, res) => {
+    app.get("/{*splat}", (_req, res) => {
       res.setHeader("Cache-Control", "no-cache");
       res.sendFile(indexHtml);
     });
