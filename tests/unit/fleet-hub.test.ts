@@ -126,15 +126,19 @@ describe("fleet hub", () => {
     expect(r.hosts[1].snapshot).toBeNull(); // never shows data it couldn't validate
   });
 
-  it("a 3.x hub keeps compatible 2.x agents and shows an update notice", async () => {
-    const hub = make([host("old"), host("current")], (url) =>
-      json(snap({ agentVersion: url.includes("old.") ? "2.9.9" : "3.0.0" })),
+  it("a 3.x hub keeps compatible 2.x agents and shows an update notice unless the snapshot is stale", async () => {
+    const hub = make([host("old"), host("current"), host("stale-old")], (url) =>
+      json(snap({
+        agentVersion: url.includes("old.") ? "2.9.9" : "3.0.0",
+        ...(url.includes("stale-old.") ? { generatedAt: new Date(NOW - 11 * 60_000).toISOString() } : {}),
+      })),
       { hubVersion: "3.0.0" },
     );
     const r = await hub.list();
     expect(r.hosts.slice(1).map((h) => [h.status, h.version, h.snapshot?.agentVersion])).toEqual([
       ["update-available", "2.9.9", "2.9.9"],
       ["online", "3.0.0", "3.0.0"],
+      ["stale", "2.9.9", "2.9.9"],
     ]);
   });
 
