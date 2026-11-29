@@ -21,7 +21,8 @@ import { applyTask, cronStates, jobForTask, newCrontabId, removeTask } from "../
 import { isAuthenticated } from "../middleware/authMiddleware";
 import { cronSeenFor } from "../services/cronSeen";
 import { checkCommand } from "../services/scriptCheck";
-import { AlreadyRunningError, taskRunner } from "../services/taskRunner";
+import { AlreadyRunningError, redactRunOutput, taskRunner } from "../services/taskRunner";
+import { redact } from "../fleet/redact";
 import { taskScheduler } from "../services/taskScheduler";
 import { storage } from "../storage";
 import { httpError } from "../errors";
@@ -59,6 +60,7 @@ async function buildTaskViews(tasks: Task[]): Promise<TaskView[]> {
     const run = latest.get(t.id);
     return {
       ...t,
+      output: t.output === null ? null : redact(t.output),
       runner: t.isSystemManaged === false ? "pitasker" : "cron",
       cronState: states.get(t.id) ?? null,
       lastRunInfo: run
@@ -121,7 +123,7 @@ router.get(
     if (id === null) return;
     const run = await storage.getRun(id);
     if (!run) return res.status(404).json({ message: "Run not found" });
-    res.json(run);
+    res.json(redactRunOutput(run));
   }),
 );
 

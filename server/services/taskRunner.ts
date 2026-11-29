@@ -5,6 +5,7 @@ import type { Task, TaskRun } from "@shared/schema";
 import { config } from "../config";
 import { storage } from "../storage";
 import { readCrontab } from "../crontab/store";
+import { redact } from "../fleet/redact";
 import { crontabEnvVars, execCommand, type ExecResult } from "./exec";
 
 export class AlreadyRunningError extends Error {
@@ -14,11 +15,20 @@ export class AlreadyRunningError extends Error {
   }
 }
 
+/** Scrub retained run streams, including rows written before redaction was added. */
+export function redactRunOutput<T extends { stdout: string | null; stderr: string | null }>(run: T): T {
+  return {
+    ...run,
+    stdout: run.stdout === null ? null : redact(run.stdout),
+    stderr: run.stderr === null ? null : redact(run.stderr),
+  };
+}
+
 /** Short text for tasks.output: both streams, labelled, capped. */
 export function summarizeOutput(r: Pick<ExecResult, "stdout" | "stderr" | "status" | "exitCode" | "signal">, cap = 10_000): string {
   const parts: string[] = [];
-  if (r.stdout) parts.push(r.stdout.trimEnd());
-  if (r.stderr) parts.push(`[stderr]\n${r.stderr.trimEnd()}`);
+  if (r.stdout) parts.push(redact(r.stdout).trimEnd());
+  if (r.stderr) parts.push(`[stderr]\n${redact(r.stderr).trimEnd()}`);
   if (r.status === "timeout") parts.push("[timed out: process group killed]");
   else if (r.exitCode !== 0) parts.push(`[exit ${r.exitCode ?? "?"}${r.signal ? `, ${r.signal}` : ""}]`);
   const s = parts.join("\n");
@@ -66,14 +76,15 @@ export class TaskRunner {
       // The crontab's SHELL=/PATH=… lines apply to PiTasker's runs too (a task may move between runners).
       const crontabEnv = await readCrontab().then((c) => crontabEnvVars(c.doc.lines)).catch(() => ({}));
       const r = await execCommand(task.command, { timeoutMs: config.runTimeoutMs, cap: config.outputCap, crontabEnv });
+      const safeOutput = redactRunOutput(r);
       const row = await storage.finishRun(run.id, {
         status: r.status,
         finishedAt: new Date(),
         durationMs: r.durationMs,
         exitCode: r.exitCode,
         signal: r.signal,
-        stdout: r.stdout,
-        stderr: r.stderr,
+        stdout: safeOutput.stdout,
+        stderr: safeOutput.stderr,
         truncated: r.truncated,
       });
       const status = r.status === "success" ? "success" : "failed";
@@ -82,8 +93,9 @@ export class TaskRunner {
       logRunResult(task, status, summarizeOutput(r, 200));
       return row;
     } catch (e) {
-      console.error(`[runner] task ${task.id} run ${run.id} could not be recorded:`, e);
-      await storage.finishRun(run.id, { status: "failed", finishedAt: new Date(), stderr: String(e) }).catch(() => undefined);
+      const error = redact(String(e));
+      console.error(`[runner] task ${task.id} run ${run.id} could not be recorded: ${error}`);
+      await storage.finishRun(run.id, { status: "failed", finishedAt: new Date(), stderr: error }).catch(() => undefined);
       await storage.updateTask(task.id, { status: "failed" }).catch(() => undefined);
       return undefined;
     } finally {
