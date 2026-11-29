@@ -12,6 +12,10 @@ everything that is scheduled on the other hosts of a small fleet.
 
 Live site: [https://pitasker.dev](https://pitasker.dev)
 
+Try the [public synthetic demo](http://localhost:5007/demo) after Quick start.
+It shows sample tasks, run history, and a four-agent fleet; it makes no API
+requests and does not connect to your host.
+
 ![PiTasker — Tasks (light theme, demo data)](docs/screenshots/tasks.png)
 
 ## Features
@@ -59,17 +63,21 @@ Live site: [https://pitasker.dev](https://pitasker.dev)
 
 ## How it works
 
+```mermaid
+flowchart LR
+    Browser[Browser] -->|HTTPS| Proxy[Reverse proxy]
+    Proxy --> Hub[PiTasker hub · Express 5 · React 19]
+    Hub -->|session data| PG[(PostgreSQL)]
+    Hub -->|diff · backup · verified write| Cron[Hub user's crontab]
+    Hub -->|scheduled tasks and run history| Runner[PiTasker runner]
+    Hub -.->|optional verified sign-in| Firebase[Firebase Auth]
+    Hub -->|read-only GET · bearer token| Agents[PiTasker agents · LAN or tunnel]
 ```
-browser ──► nginx (TLS) ──► PiTasker hub (Express, pm2)
-                              │  session auth · CSRF guard · CSP
-                              ├─ crontab ◄── server/crontab: parse → edit → diff
-                              │               → backup → `crontab -` → read back
-                              ├─ scheduler + runner (PiTasker-run tasks, run history)
-                              ├─ PostgreSQL (tasks, runs, sessions)
-                              └─ fleet hub ──► PiTasker agent on each host
-                                               GET only · bearer token · LAN/tunnel
-                                               address · redacts secrets first
-```
+
+The browser talks only to the hub. The hub owns the session and database trust
+boundaries, writes the user's crontab only after a reviewed diff, and calls
+agents with fixed read-only routes. Firebase is used only for optional
+Google sign-in. The public demo uses local fixtures and bypasses the API.
 
 - The **hub** is one Node process: the React SPA, the API, the scheduler and
   the fleet hub. It reads its own host in-process.

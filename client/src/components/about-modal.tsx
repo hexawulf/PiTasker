@@ -9,8 +9,8 @@ import { useTasks } from "@/hooks/use-tasks";
 import { toast } from "@/hooks/use-toast";
 import { diagnosticsLine } from "@/lib/diagnostics";
 
-const RELEASE_DATE = "November 2026";
 const REPO = "https://github.com/hexawulf/PiTasker";
+const RELEASE_NOTES = `${REPO}/blob/main/CHANGELOG.md#3000--unreleased`;
 const SITE = "https://pitasker.dev/";
 
 function Diagnostics() {
@@ -80,10 +80,10 @@ export default function AboutModal() {
           <div>
             <h2 className="mb-1 font-bold">Tech Stack</h2>
             <ul className="list-outside list-disc space-y-1 pl-5">
-              <li>Backend: Node.js, Express.js, TypeScript</li>
+              <li>Backend: Node.js, Express 5, TypeScript</li>
               <li>Scheduling: the user&apos;s crontab (no shell, backup + read-back) and node-cron</li>
-              <li>Frontend: React 18, Vite, TypeScript</li>
-              <li>Styling: TailwindCSS, Shadcn/ui (PiDeck 2.0 design tokens)</li>
+              <li>Frontend: React 19, Vite, TypeScript</li>
+              <li>Styling: Tailwind CSS 4, Shadcn/ui (PiDeck 2.0 design tokens)</li>
               <li>State Management: TanStack Query</li>
               <li>Routing: Wouter (deep-linkable tabs)</li>
               <li>Database: PostgreSQL + Drizzle ORM (migrations)</li>
@@ -112,7 +112,7 @@ export default function AboutModal() {
           </div>
           <div>
             <p data-testid="about-version">Version: v{version ?? "…"}</p>
-            <p>Release Date: {RELEASE_DATE}</p>
+            <p>Release notes: <a href={RELEASE_NOTES} className="text-pi-accent-text underline underline-offset-2" target="_blank" rel="noopener noreferrer">v3.0.0 · Unreleased</a></p>
           </div>
           <Diagnostics />
         </div>
