@@ -10,7 +10,7 @@ import { toast } from "@/hooks/use-toast";
 import { diagnosticsLine } from "@/lib/diagnostics";
 
 const REPO = "https://github.com/hexawulf/PiTasker";
-const RELEASE_NOTES = `${REPO}/blob/main/CHANGELOG.md#3000--unreleased`;
+const RELEASE_NOTES = `${REPO}/blob/main/CHANGELOG.md#300--2026-11-29`;
 const SITE = "https://pitasker.dev/";
 
 function Diagnostics() {
@@ -112,7 +112,7 @@ export default function AboutModal() {
           </div>
           <div>
             <p data-testid="about-version">Version: v{version ?? "…"}</p>
-            <p>Release notes: <a href={RELEASE_NOTES} className="text-pi-accent-text underline underline-offset-2" target="_blank" rel="noopener noreferrer">v3.0.0 · Unreleased</a></p>
+            <p>Release notes: <a href={RELEASE_NOTES} className="text-pi-accent-text underline underline-offset-2" target="_blank" rel="noopener noreferrer">v3.0.0 · November 2026</a></p>
           </div>
           <Diagnostics />
         </div>

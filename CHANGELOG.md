@@ -3,7 +3,7 @@
 All notable changes to PiTasker. Versions follow semver per phase
 (docs/plans/2.0.md): 2.0.0 = P1 + P2.
 
-## [3.0.0] — Unreleased
+## [3.0.0] — 2026-11-29
 
 ### Added
 - Public `/demo` page with synthetic tasks, run history, and fleet data. It bypasses auth and makes no API requests.
