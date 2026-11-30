@@ -13,7 +13,6 @@
 // id 1.x gave unmarked lines, see cd77a22). Import links a task by id, then by
 // exact command. Markers are only written when PiTasker changes or adds a line.
 import { randomUUID } from "crypto";
-import path from "path";
 import type { Task } from "@shared/schema";
 import { storage } from "../storage";
 import {
@@ -27,6 +26,9 @@ import {
   type JobSpec,
 } from "./document";
 import { mutateCrontab, readCrontab, type MutateOptions, type MutateResult } from "./store";
+import { nameForJob } from "./naming";
+
+export { nameForJob };
 
 export const newCrontabId = () => randomUUID();
 
@@ -37,14 +39,6 @@ export function specFor(task: Pick<Task, "crontabId" | "cronSchedule" | "command
 /** The line in the crontab for a task: by its crontab id, else an unmarked line with the same command. */
 export function jobForTask(doc: CrontabDoc, task: Pick<Task, "crontabId" | "command">): Job | undefined {
   return findJob(doc, task.crontabId, task.command);
-}
-
-/** A name for an imported line: its PiTasker name, else the script's file name. */
-export function nameForJob(job: Job): string {
-  if (job.name) return job.name.slice(0, 100);
-  const first = job.command.trim().split(/\s+/)[0] ?? "job";
-  const base = path.basename(first).replace(/[^\w.@-]+/g, "") || "job";
-  return `${base}${job.schedule === "@reboot" ? " (boot)" : ""}`.slice(0, 100);
 }
 
 /** Put (or keep) the task's line in the crontab. `previous` = the task before an edit, to find its old line. */
