@@ -21,7 +21,7 @@ async function login(page: Page) {
   await page.getByTestId("login-username").fill("admin");
   await page.getByTestId("login-password").fill(password);
   await page.getByTestId("login-submit").click();
-  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(page).toHaveURL(/\/fleet$/);
 }
 
 async function capture(page: Page, file: string) {

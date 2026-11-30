@@ -44,10 +44,15 @@ requests and does not connect to your host.
   `/etc/cron.d/*`, `cron.{hourly,daily,weekly,monthly}` and systemd timer
   on every host, in each host's own time zone, with hints: *same job on two
   hosts*, *script not in bin.git*, *bin replica differs*, *disabled*.
+  Fleet is the home tab.
+- **Tasks per node.** A node selector at the top of Tasks picks the machine:
+  the hub has the full task view (edit, run, history); any other host shows
+  its jobs read-only, as its agent reports them. A host picked on Fleet is the
+  node Tasks opens on, and `?host=` keeps the choice in the URL.
 - **Sign-in**: Google (Firebase Auth) limited to an email allowlist, with a
   local username/password kept as the break-glass fallback.
 - **Public landing page** on `/` for signed-out visitors (what PiTasker does,
-  a demo preview and a Sign in button); signed-in users go straight to Tasks.
+  a demo preview and a Sign in button); signed-in users go straight to Fleet.
 - **UI**: light and dark themes, works at 390 px, keyboard shortcuts
   (`?` lists them), axe-checked pages, and an About dialog with a one-line
   diagnostics string for bug reports.

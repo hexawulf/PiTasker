@@ -5,6 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, expectNoHorizontalScroll, test } from "./helpers";
 
+const nav = (page: import("@playwright/test").Page) => page.getByRole("navigation", { name: "Sections" });
 const chip = (page: import("@playwright/test").Page, id: string) => page.locator(`[data-testid="host-chip"][data-host="${id}"]`);
 
 test.beforeEach(async ({ page }) => {
@@ -142,4 +143,51 @@ test.describe("mobile (390 px)", () => {
       await expectNoHorizontalScroll(page);
     });
   }
+});
+
+test("Fleet is the home tab: first in the nav, where / goes when signed in", async ({ page }) => {
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/fleet$/);
+  const tabs = nav(page).getByRole("link");
+  await expect(tabs).toHaveText(["Fleet", "Crontab", "Tasks", "Logs", "Settings"]);
+  await expect(tabs.first()).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveTitle("PiTasker");
+});
+
+test("Tasks node selector: hub = full tasks, another node = read-only, choice kept in the URL", async ({ page }) => {
+  await page.goto("/tasks");
+  const select = page.getByTestId("node-select");
+  await expect(select).toHaveValue("local");
+  await expect(page.getByTestId("new-task")).toBeVisible();
+
+  await select.selectOption("beta");
+  await expect(page).toHaveURL(/\/tasks\?host=beta$/);
+  const remote = page.getByTestId("remote-tasks");
+  await expect(remote).toHaveAttribute("data-host", "beta");
+  await expect(page.getByTestId("remote-readonly")).toContainText("read-only");
+  await expect(remote.locator('[data-testid="host-section"][data-host="beta"]')).toContainText("zk crontab");
+  await expect(page.getByTestId("new-task")).toHaveCount(0);
+  await expect(page.getByTestId("task-counts")).toContainText("read-only");
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  // Remembered: the Tasks tab opens on the last node.
+  await nav(page).getByRole("link", { name: "Crontab" }).click();
+  await nav(page).getByRole("link", { name: "Tasks" }).click();
+  await expect(page.getByTestId("remote-tasks")).toHaveAttribute("data-host", "beta");
+
+  await page.getByTestId("node-select").selectOption("local");
+  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(page.getByTestId("new-task")).toBeVisible();
+});
+
+test("a host picked on Fleet is the node Tasks opens on; an unknown node falls back to the hub", async ({ page }) => {
+  await chip(page, "gamma").click();
+  await expect(page).toHaveURL(/host=gamma/);
+  await nav(page).getByRole("link", { name: "Tasks" }).click();
+  await expect(page.getByTestId("remote-tasks")).toHaveAttribute("data-host", "gamma");
+  await expect(page.getByTestId("node-select")).toHaveValue("gamma");
+
+  await page.goto("/tasks?host=nosuchhost");
+  await expect(page.getByTestId("new-task")).toBeVisible();
+  await expect(page.getByTestId("node-select")).toHaveValue("local");
 });

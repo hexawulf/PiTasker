@@ -4,6 +4,9 @@ import { describeCron } from "@shared/cron";
 import type { Entry, FleetHost, FleetResponse, HintKind, Source, TimerSource } from "@shared/fleet";
 import { entryKey, sourceGroup, sourceLabel, timerKey, type SourceGroup } from "@shared/fleet-view";
 
+/** React Query key of GET /api/fleet (Fleet page, Tasks node selector). */
+export const FLEET_KEY = ["/api/fleet"];
+
 export type Row = {
   key: string;
   hostId: string;

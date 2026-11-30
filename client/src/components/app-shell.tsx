@@ -11,17 +11,17 @@ import { useAuth } from "@/hooks/use-auth";
 import { useMeta } from "@/hooks/use-meta";
 import { useOpenShortcutHelp } from "@/shortcuts/use-shortcuts";
 import { cn } from "@/lib/utils";
-import TasksPage from "@/pages/tasks";
+import FleetPage from "@/pages/fleet";
 
+const TasksPage = lazy(() => import("@/pages/tasks"));
 const CrontabPage = lazy(() => import("@/pages/crontab"));
-const FleetPage = lazy(() => import("@/pages/fleet"));
 const LogsPage = lazy(() => import("@/pages/logs"));
 const SettingsPage = lazy(() => import("@/pages/settings"));
 
 export const TABS: { id: string; label: string; icon: ComponentType<{ className?: string }>; component: ComponentType }[] = [
-  { id: "tasks", label: "Tasks", icon: ListChecks, component: TasksPage },
-  { id: "crontab", label: "Crontab", icon: TerminalSquare, component: CrontabPage },
   { id: "fleet", label: "Fleet", icon: Globe, component: FleetPage },
+  { id: "crontab", label: "Crontab", icon: TerminalSquare, component: CrontabPage },
+  { id: "tasks", label: "Tasks", icon: ListChecks, component: TasksPage },
   { id: "logs", label: "Logs", icon: FileText, component: LogsPage },
   { id: "settings", label: "Settings", icon: SettingsIcon, component: SettingsPage },
 ];
@@ -41,7 +41,7 @@ function HeaderButton({ label, onClick, children, disabled }: { label: string; o
   );
 }
 
-/** Header (PiDeck 2.0 layout) + tab links + the active tab. */
+/** Header (PiDeck 2.0 layout) + tab links + the active tab. TABS[0] is the home tab (signed-in "/" and after login). */
 export default function AppShell({ tab }: { tab: string }) {
   const { logout, isLogoutPending, user } = useAuth();
   const meta = useMeta();
@@ -53,7 +53,7 @@ export default function AppShell({ tab }: { tab: string }) {
   const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    document.title = current.id === "tasks" ? "PiTasker" : `${current.label} · PiTasker`;
+    document.title = current.id === TABS[0].id ? "PiTasker" : `${current.label} · PiTasker`;
     navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
   }, [current]);
 
@@ -66,12 +66,12 @@ export default function AppShell({ tab }: { tab: string }) {
         <div className="mx-auto max-w-7xl sm:px-6 lg:px-8">
           <div className="flex h-14 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center space-x-3">
-              <Link href="/tasks" tabIndex={-1} aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-pi-brand">
+              <Link href={`/${TABS[0].id}`} tabIndex={-1} aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-pi-brand">
                 <ListTodo className="h-5 w-5 text-pi-on-accent" />
               </Link>
               <div className="min-w-0">
                 <h1 className="text-xl font-bold">
-                  <Link href="/tasks" className="hover:text-pi-accent-text sr-only sm:not-sr-only">
+                  <Link href={`/${TABS[0].id}`} className="hover:text-pi-accent-text sr-only sm:not-sr-only">
                     PiTasker
                   </Link>
                 </h1>

@@ -53,7 +53,7 @@ function AuthenticatedRoutes() {
             </Route>
           ))}
           <Route>
-            <Redirect to="/tasks" />
+            <Redirect to={`/${TABS[0].id}`} />
           </Route>
         </Switch>
       </CrontabWriteProvider>
