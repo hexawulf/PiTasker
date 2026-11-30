@@ -9,7 +9,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useHostTimeZone } from "@/hooks/use-meta";
 import { useShortcutAction } from "@/shortcuts/use-shortcuts";
 import { api } from "@/lib/api";
-import { applyFilters, buildRows, filtersToSearch, HINT_LABEL, parseFilters, UP, type Filters, type Row } from "@/lib/fleet";
+import { applyFilters, buildRows, filtersToSearch, FLEET_KEY, HINT_LABEL, parseFilters, UP, type Filters, type Row } from "@/lib/fleet";
+import { storeHost } from "@/lib/selected-host";
 import { formatDateTime, formatRunTime, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +22,6 @@ import { cn } from "@/lib/utils";
  * the Crontab tab, where editing lives.
  */
 
-const FLEET_KEY = ["/api/fleet"];
 const selectCls = "h-10 rounded-md border border-pi-border bg-pi-input px-2 text-sm text-pi-text";
 const pill = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap";
 
@@ -206,7 +206,7 @@ function HostChip({ host, active, onClick, binDiffers }: { host: FleetHost; acti
   );
 }
 
-function HostSection({ host, rows, hubTz, filtered }: { host: FleetHost; rows: Row[]; hubTz: string; filtered: boolean }) {
+export function HostSection({ host, rows, hubTz, filtered }: { host: FleetHost; rows: Row[]; hubTz: string; filtered: boolean }) {
   const [open, setOpen] = useState(true);
   const sources = useMemo(() => {
     const m = new Map<string, Row[]>();
@@ -274,6 +274,11 @@ export default function FleetPage() {
   const fleet = useQuery<FleetResponse>({ queryKey: FLEET_KEY, staleTime: 60_000, refetchInterval: 5 * 60_000 });
   const f = parseFilters(search);
   const setF = (patch: Partial<Filters>) => navigate(`/fleet${filtersToSearch({ ...f, ...patch })}`, { replace: true });
+  // A host picked here is also the node the Tasks page opens on.
+  const pickHost = (host: string) => {
+    storeHost(host);
+    setF({ host });
+  };
 
   const refresh = async () => {
     setRefreshing(true);
@@ -327,7 +332,7 @@ export default function FleetPage() {
         <>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" role="group" aria-label="Hosts (select to filter)">
             {fleet.data.hosts.map((h) => (
-              <HostChip key={h.id} host={h} active={f.host === h.id} binDiffers={binHintHosts.has(h.id)} onClick={() => setF({ host: f.host === h.id ? "" : h.id })} />
+              <HostChip key={h.id} host={h} active={f.host === h.id} binDiffers={binHintHosts.has(h.id)} onClick={() => pickHost(f.host === h.id ? "" : h.id)} />
             ))}
           </div>
 
@@ -359,7 +364,7 @@ export default function FleetPage() {
               <Input id="fleet-search" value={f.q} onChange={(e) => setF({ q: e.target.value })} placeholder="Search command, schedule ( / )" aria-label="Search jobs" className="border-pi-border bg-pi-input pl-9 text-pi-text" data-testid="fleet-search" />
             </div>
             <div className="grid grid-cols-3 gap-2 lg:flex">
-              <select aria-label="Host" value={f.host} onChange={(e) => setF({ host: e.target.value })} className={selectCls} data-testid="filter-host">
+              <select aria-label="Host" value={f.host} onChange={(e) => pickHost(e.target.value)} className={selectCls} data-testid="filter-host">
                 <option value="">All hosts</option>
                 {fleet.data.hosts.map((h) => (
                   <option key={h.id} value={h.id}>
@@ -402,7 +407,10 @@ export default function FleetPage() {
               {filtering ? (
                 <>
                   <p>No job matches the filters.</p>
-                  <Button variant="outline" size="sm" className="border-pi-border bg-transparent text-pi-text hover:bg-pi-card-hover" onClick={() => setF({ host: "", source: "", hint: "", q: "" })} data-testid="fleet-clear-filters">
+                  <Button variant="outline" size="sm" className="border-pi-border bg-transparent text-pi-text hover:bg-pi-card-hover" onClick={() => {
+                    storeHost("");
+                    setF({ host: "", source: "", hint: "", q: "" });
+                  }} data-testid="fleet-clear-filters">
                     Clear filters
                   </Button>
                 </>

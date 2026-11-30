@@ -1,9 +1,12 @@
 import { useMemo, useRef, useState } from "react";
+import { useLocation, useSearch } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight, History, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 import { describeCron, nextRuns } from "@shared/cron";
 import type { TaskView } from "@shared/schema";
 import { isCancelled, useCrontabWrite } from "@/components/diff-dialog";
+import { NodeSelector, useFleet } from "@/components/node-selector";
+import RemoteTasks from "@/components/remote-tasks";
 import { RunHistory } from "@/components/run-history";
 import { RunnerBadge, RunStatusBadge } from "@/components/status";
 import { TaskEditor } from "@/components/task-editor";
@@ -17,6 +20,7 @@ import { toast } from "@/hooks/use-toast";
 import { useShortcutAction } from "@/shortcuts/use-shortcuts";
 import { api, ApiError } from "@/lib/api";
 import { formatDuration, formatRunTime, relativeTime } from "@/lib/format";
+import { HUB_ID, readStoredHost, selectedHost, storeHost, tasksHref } from "@/lib/selected-host";
 import { cn } from "@/lib/utils";
 
 type RunnerFilter = "all" | "cron" | "pitasker";
@@ -156,7 +160,34 @@ function TaskCard({
   );
 }
 
+/**
+ * Tasks for one node. The hub ("local") has the full task view; other fleet
+ * hosts are read-only (their agents never write). The node comes from ?host=,
+ * else the last one picked here or on Fleet, else the hub.
+ */
 export default function TasksPage() {
+  const search = useSearch();
+  const [, navigate] = useLocation();
+  const fleet = useFleet();
+  const [stored, setStored] = useState(readStoredHost);
+  const wanted = selectedHost(search, stored);
+  // A node that has left the fleet falls back to the hub once the fleet is known.
+  const hostId = fleet.data && !fleet.data.hosts.some((h) => h.id === wanted) ? HUB_ID : wanted;
+  const pick = (id: string) => {
+    storeHost(id);
+    setStored(id === HUB_ID ? null : id);
+    navigate(tasksHref(id), { replace: true });
+  };
+
+  return (
+    <div className="space-y-4">
+      <NodeSelector hosts={fleet.data?.hosts ?? []} value={hostId} onChange={pick} />
+      {hostId === HUB_ID ? <HubTasks /> : <RemoteTasks hostId={hostId} fleet={fleet.data} />}
+    </div>
+  );
+}
+
+function HubTasks() {
   const tasks = useTasks();
   const tz = useHostTimeZone();
   const write = useCrontabWrite();

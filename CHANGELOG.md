@@ -3,6 +3,13 @@
 All notable changes to PiTasker. Versions follow semver per phase
 (docs/plans/2.0.md): 2.0.0 = P1 + P2.
 
+## [3.1.0] — 2026-11-30
+
+### Changed
+- **Fleet is the home tab.** It is first in the navigation (Fleet, Crontab, Tasks, Logs, Settings), and signed-in users land on it after login and on `/`. The shortcut help lists `g f` first.
+- **Tasks has a node selector.** Choose the machine at the top of Tasks: the hub keeps the full task view (edit, run, history), and any other fleet host shows its jobs read-only, as its agent reports them. A host picked on Fleet is the node that Tasks opens on. `?host=` keeps the choice in the URL, and a node that has left the fleet falls back to the hub. The selector is hidden when there is only the hub.
+- Imported crontab lines are named after the script they run (skipping `VAR=value`, interpreters, wrapper options and `kuma-push-run.sh <monitor> --`), not after their first word (#47).
+
 ## [3.0.0] — 2026-11-29
 
 ### Added

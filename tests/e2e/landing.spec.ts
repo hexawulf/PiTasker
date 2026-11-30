@@ -88,9 +88,9 @@ test("signed-out deep link still goes to /login", async ({ browser }) => {
   await ctx.close();
 });
 
-test("signed in, / still goes to /tasks", async ({ page }) => {
+test("signed in, / goes to the home tab (Fleet)", async ({ page }) => {
   await page.goto("/");
-  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(page).toHaveURL(/\/fleet$/);
   await expect(page.getByTestId("landing-preview")).toHaveCount(0);
 });
 
