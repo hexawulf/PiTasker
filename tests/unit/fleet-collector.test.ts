@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SnapshotSchema, type CrontabSource, type FileSource, type Snapshot, type TimerSource } from "@shared/fleet";
 import { collectSnapshot, execStartArgv, parseJournal, parseShow, scriptPath, timerSpecs, usecToIso } from "../../server/fleet/collector";
 import { fleetPaths, toolPath } from "../../server/fleet/tools";
@@ -235,6 +235,18 @@ describe("gamma (Asia/Singapore) and delta (Etc/UTC)", () => {
     const s = await collect();
     expect(s.errors.map((e) => e.source)).toEqual(["journal"]);
     expect(zkEntry(s, "status-poll >>").lastRun).toEqual({ at: "2026-10-01T01:55:30.000Z", source: "logfile" });
+  });
+});
+
+describe("fleetPaths defaults", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("bin dir defaults to ~/bin of the running user, like config.binDir", () => {
+    vi.stubEnv("VITEST", "");
+    vi.stubEnv("PITASKER_E2E", "");
+    const p = fleetPaths({});
+    expect(p.binDir).toBe(path.join(os.homedir(), "bin"));
+    expect(p.homeDir).toBe(os.homedir());
   });
 });
 

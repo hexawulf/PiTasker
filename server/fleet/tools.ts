@@ -31,7 +31,7 @@ function within(v: string, dir: string): boolean {
 }
 
 export function fleetPaths(env: NodeJS.ProcessEnv = process.env): FleetPaths {
-  const binDir = env.PITASKER_BIN_DIR || "/home/zk/bin";
+  const binDir = env.PITASKER_BIN_DIR || path.join(os.homedir(), "bin");
   const p: FleetPaths = {
     etcDir: env.PITASKER_ETC_DIR || "/etc",
     binDir,
