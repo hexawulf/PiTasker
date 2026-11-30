@@ -12,8 +12,8 @@ everything that is scheduled on the other hosts of a small fleet.
 
 Live site: [https://pitasker.dev](https://pitasker.dev)
 
-Try the [public synthetic demo](http://localhost:5007/demo) after Quick start.
-It shows sample tasks, run history, and a four-agent fleet; it makes no API
+Try the [public synthetic demo](https://pitasker.dev/demo) (after Quick start it
+is also at `http://localhost:5007/demo` on your own install). It shows sample tasks, run history, and a four-agent fleet; it makes no API
 requests and does not connect to your host.
 
 ![PiTasker — Tasks (light theme, demo data)](docs/screenshots/tasks.png)
