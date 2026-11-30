@@ -21,6 +21,14 @@ describe("nameForJob", () => {
     expect(name("/usr/bin/env python3 -u /home/zk/bin/sweep.py --mail")).toBe("sweep.py");
   });
 
+  it("skips wrapper options together with their values", () => {
+    expect(name("nice -n 10 /home/zk/bin/job.sh")).toBe("job.sh");
+    expect(name("/usr/bin/ionice -c 3 nice -n 19 /home/zk/bin/backup.sh >> /tmp/b.log")).toBe("backup.sh");
+    expect(name("timeout 5m /home/zk/bin/sync.sh")).toBe("sync.sh");
+    expect(name("timeout -s KILL 30 /usr/bin/bash /home/zk/bin/sync.sh")).toBe("sync.sh");
+    expect(name("nice -n10 /home/zk/bin/job.sh")).toBe("job.sh");
+  });
+
   it("skips kuma-push-run.sh and its monitor up to --", () => {
     expect(name("/home/zk/bin/kuma-push-run.sh pa-duckdns -- /home/zk/bin/duckdns/duck.sh >> /home/zk/logs/d.log 2>&1")).toBe("duck.sh");
     expect(name("TZ=Asia/Taipei /home/zk/bin/kuma-push-run.sh pa-wulfreport -- /home/zk/bin/wulfreport.sh")).toBe("wulfreport.sh");

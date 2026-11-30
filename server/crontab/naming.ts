@@ -2,30 +2,49 @@
 //
 // The name is the file name of the program the line really runs. It skips:
 //   - leading environment assignments   TZ=Asia/Taipei /home/zk/bin/report.sh
-//   - interpreters and their flags      /usr/bin/bash -e /home/zk/bin/job.sh
+//   - interpreters, wrappers and their options  nice -n 10 /home/zk/bin/job.sh
 //   - run wrappers up to their "--"     kuma-push-run.sh pa-duckdns -- duck.sh
 // A line with nothing left after that keeps its first word, as before.
 import path from "path";
 
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const INTERPRETERS = new Set(["bash", "sh", "zsh", "dash", "env", "nice", "ionice", "nohup", "python", "python3", "node", "perl", "ruby"]);
+const INTERPRETERS = new Set(["bash", "sh", "zsh", "dash", "env", "nice", "ionice", "nohup", "timeout", "python", "python3", "node", "perl", "ruby"]);
+// Options of those programs that take the next word as their value (nice -n 10).
+const OPTIONS_WITH_VALUE: Record<string, Set<string>> = {
+  nice: new Set(["-n", "--adjustment"]),
+  ionice: new Set(["-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"]),
+  timeout: new Set(["-k", "--kill-after", "-s", "--signal"]),
+  env: new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]),
+};
+// Programs whose first plain word is an operand, not the program (timeout 5m job.sh).
+const LEADING_OPERAND = new Set(["timeout"]);
 const WRAPPERS_WITH_SEPARATOR = new Set(["kuma-push-run.sh"]);
 const REDIRECT = /^(\d?>>?|<|\||&&|;|2>&1)/;
 
 function programToken(command: string): string | undefined {
   const tokens = command.trim().split(/\s+/).filter(Boolean);
   let i = 0;
+  let wrapper: string | undefined; // the interpreter or wrapper whose options are being skipped
+  let operandPending = false;
   while (i < tokens.length) {
     const tok = tokens[i];
     if (REDIRECT.test(tok)) return undefined;
     const base = path.basename(tok);
-    if (ENV_ASSIGNMENT.test(tok) || tok.startsWith("-")) {
+    if (ENV_ASSIGNMENT.test(tok)) {
+      i++;
+    } else if (tok.startsWith("-")) {
+      i += wrapper && OPTIONS_WITH_VALUE[wrapper]?.has(tok) ? 2 : 1;
+    } else if (operandPending) {
+      operandPending = false;
       i++;
     } else if (INTERPRETERS.has(base)) {
+      wrapper = base;
+      operandPending = LEADING_OPERAND.has(base);
       i++;
     } else if (WRAPPERS_WITH_SEPARATOR.has(base)) {
       const sep = tokens.indexOf("--", i + 1);
       if (sep === -1) return tok;
+      wrapper = undefined;
       i = sep + 1;
     } else {
       return tok;
