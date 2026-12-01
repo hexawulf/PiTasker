@@ -36,6 +36,9 @@ import {
 import { installFileText, lockedRows, sha256Hex, withoutHeader } from "@/lib/output";
 import { CommandComposer, scriptOptions } from "@/components/command-composer";
 import { BuilderOutput } from "@/components/builder-output";
+import { LintPanel } from "@/components/lint-panel";
+import { Timeline } from "@/components/timeline";
+import { lintDoc } from "@/lib/lint";
 import { NodeSelector, useFleet } from "@/components/node-selector";
 import { DiffDiagram } from "@/components/diff-dialog";
 import { WhenBuilder } from "@/components/when-builder";
@@ -245,14 +248,23 @@ export default function TasksPage() {
   // then starts over from the installed file — the live rows, with the new
   // live hash as the base — so the next edit saves a fresh draft that waits
   // for ITS install, and its snippet checks against the right hash.
-  const [installedFor, setInstalledFor] = useState<{ key: string; hash: string } | null>(null);
+  // What the match proves when the file holds [REDACTED] lines (the agent
+  // hashes the REAL file, the hub only sees the redacted text):
+  //   hash match      → the node holds the literal placeholder: broken
+  //                     (B4 review r1 #2)
+  //   text match only → the redacted lines may hold the real values or the
+  //                     placeholder: unchecked (B3 review r3 #2)
+  //   no [REDACTED]   → exact
+  type InstallResult = "exact" | "redacted-unchecked" | "placeholder";
+  const [installedFor, setInstalledFor] = useState<{ key: string; hash: string; result: InstallResult } | null>(null);
   const closing = useRef<string | null>(null);
   useEffect(() => {
     if (!installDone || !liveHash) return;
     const once = `${key}\0${liveHash}`;
     if (closing.current === once) return;
     closing.current = once;
-    setInstalledFor({ key, hash: liveHash });
+    const redacted = generatedText.includes(REDACTED_MARK);
+    setInstalledFor({ key, hash: liveHash, result: !redacted ? "exact" : installHash === liveHash ? "placeholder" : "redacted-unchecked" });
     // close the draft: the node now IS this content
     dropPendingSave();
     qc.setQueryData(["/api/drafts", hostId, owner], null);
@@ -271,6 +283,7 @@ export default function TasksPage() {
 
   // ─── row helpers ──────────────────────────────────────────────────────────
   const scripts: ScriptInfo[] = useMemo(() => scriptOptions((host?.snapshot?.sources ?? []).flatMap((s) => (s.kind === "crontab" || s.kind === "etc-crontab" || s.kind === "cron.d" ? s.entries : []))), [host]);
+  const lints = useMemo(() => lintDoc(doc, scripts), [doc, scripts]);
   const usedMinutes = useMemo(() => {
     const out: number[] = [];
     for (const r of rows) {
@@ -572,7 +585,7 @@ export default function TasksPage() {
         </div>
 
         {/* ── Preview ── */}
-        <div className="space-y-3 lg:sticky lg:top-4 lg:self-start">
+        <div className="space-y-3 lg:sticky lg:top-4 lg:self-start" data-testid="builder-preview-col">
           <div>
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-pi-text-muted">Preview — the generated crontab</h3>
             <pre tabIndex={0} role="region" aria-label="The generated crontab" className="max-h-72 overflow-auto rounded-md border border-pi-border bg-pi-darker p-2 font-mono text-xs leading-5" data-testid="builder-preview">
@@ -595,6 +608,8 @@ export default function TasksPage() {
               <DiffDiagram before={blank ? "" : liveText} after={serialized} />
             )}
           </div>
+          <Timeline doc={doc} />
+          <LintPanel lints={lints} />
           <BuilderOutput
             doc={doc}
             liveText={liveText}
@@ -605,7 +620,7 @@ export default function TasksPage() {
             hasSource={!!source}
             lockedLineNos={lockedRows(doc.rows)}
             waiting={waitingForInstall && !installVerified}
-            installed={installVerified}
+            installed={installVerified ? (installedFor?.result ?? null) : null}
           />
           <p className="text-xs text-pi-text-muted">PiTasker never installs anything — Invariant R. The crontab stays read-only; you install the output yourself.</p>
         </div>

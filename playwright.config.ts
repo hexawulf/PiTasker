@@ -11,6 +11,9 @@ const executablePath = process.env.PW_CHROMIUM || undefined;
 export default defineConfig({
   testDir: "tests/e2e",
   outputDir: "test-results",
+  // Invariant R for the hub process Playwright starts: it may only READ the
+  // fake crontab (B3 review r3 #3; the vitest spy does not see this process)
+  globalTeardown: "./tests/e2e/global-teardown.ts",
   fullyParallel: false,
   workers: 1,
   retries: 0,

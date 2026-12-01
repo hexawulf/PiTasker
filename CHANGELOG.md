@@ -3,6 +3,57 @@
 All notable changes to PiTasker. Versions follow semver per phase
 (docs/plans/2.0.md): 2.0.0 = P1 + P2.
 
+## [4.0.0] — UNRELEASED
+
+**Crontab Builder, read-only everywhere.** PiTasker no longer writes a crontab and no longer runs a job (Invariant R). It reads every crontab in the fleet and helps you build a new one; you install the output on the node yourself. Plan: [docs/plans/4.0-crontab-builder.md](docs/plans/4.0-crontab-builder.md).
+
+### Removed
+- **All crontab writes**: import, export, backups, restore, and the write half of the crontab store and of the tasks ⇄ crontab sync.
+- **The scheduler and the runner.** PiTasker starts no job: *Run now*, run history for new runs, the `node-cron` dependency and the exec service are gone.
+- **The write routes**: task create, edit, delete, run, toggle and runner switch, `/api/import-cronjobs`, the crontab write routes, and `GET /api/scripts/check`. Every non-GET `/api` route is on an exact allowlist that a test enforces. The only new write routes are the drafts.
+- **The Crontab tab.** The Builder's preview is the raw view.
+- **Settings → Import JSON.**
+
+### Added
+- **Crontab Builder** (the Tasks tab): pick a node × owner (`zk` / `root`) or start a **new blank crontab**.
+  - Each line of the live crontab is an editable row: job, env, comment or blank.
+  - An unchanged file round-trips byte for byte. An edit rewrites only the part of the line you changed.
+  - Job cards have a **When builder** (interval, hourly, daily, weekly, monthly, yearly; Advanced is the raw fields) and a **command composer**. The composer has a script picker with bin.git status and toggles for the log redirect, `flock`, `kuma-push-run.sh`, `nice`/`ionice` and `timeout`.
+  - Rows can be enabled or disabled, reordered, duplicated, copied to another node's draft, or deleted.
+- **Drafts** on the hub, one per node × owner, with the base hash. They autosave and survive a reload or another browser. A draft never reaches a node.
+- **Preview, Diff vs live, a 24 h timeline and Lint.**
+  - The timeline shows when every job fires and marks minutes with more than three jobs.
+  - Lint gives warnings only and never blocks. It flags:
+    - a script that is missing, outside `~/bin`, not committed or dirty in bin.git
+    - an unescaped `%`
+    - no log, or a log outside `~/logs/`
+    - `@reboot`
+    - duplicate lines
+    - the same script at overlapping times without `flock`
+    - a secret-looking value
+    - pile-ups
+- **Output, for you to install:**
+  - **Download** `<node>-<owner>-crontab-<YYYYMMDD-HHMM>.txt`, with a header comment holding the generated time and the base hash.
+  - **Copy text.**
+  - An **Install snippet**: one block to paste into bash or zsh on the node. It refuses if the live crontab is not the one you loaded, or can't be read. Otherwise it backs up to `~/backups/crontab-<ts>.bak`, shows the diff, installs with `crontab <file>` (`sudo crontab -u root <file>` for root) only after you answer `y`, and prints the new hash.
+  - **Changes only**: add / replace line n / delete line n, for `crontab -e`.
+- **Verify loop**: the draft waits for the install. When the node's next snapshot holds the generated file, it shows **Installed ✓** and closes the draft.
+- **Locked rows**: a line that holds `[REDACTED]` (the agent redacted a secret) is read-only and can't be duplicated or copied to another node. Download, Copy text and the Install snippet are off while one exists; Changes only still works and flags any `[REDACTED]` line it would add.
+- Agents send the crontab as ordered `lines[]` (`job|env|comment|blank`, redacted, up to 2000 lines), so the Builder can rebuild it byte for byte.
+
+### Changed
+- **Redaction fails closed.** Values from command substitutions (`$(…)`, backticks), quoted values (including unclosed quotes) and any variable whose name ends in a secret word are redacted on every crontab line. The secret word list is `KEY`, `TOKEN`, `SECRET`, `PASS`, `PASSWORD`, `PASSWD`, `AUTH`, `CREDENTIAL(S)`, `COOKIE` and `WEBHOOK`. There is no allowlist.
+- A snapshot over 1 MiB drops `lines[]` (the Builder then treats the node like a 3.x one) rather than being refused.
+- The pre-auth JSON body limit is 100 kB. Drafts are parsed by their own router, behind the login check (up to 20 MB).
+- `runTool` is the single read-only exec helper, with an argv allowlist: only `crontab -l` for crontab, and no mutating `systemctl`, `journalctl` or `git` flags.
+- Fleet's "→ Builder" links open the Builder on that node and owner.
+
+### Upgrade notes
+- **The tasks tables are retired.** At the first 4.0 start the hub exports `tasks` and `task_runs` once, redacted, to `PITASKER_STATE_DIR/legacy-tasks-<ts>.json` (mode 0600). The tables stay, unused, until migration **4.1** drops them. Jobs that only PiTasker's scheduler ran no longer run: put them in a crontab with the Builder.
+- Run `npm run db:migrate`: it adds the `drafts` table.
+- **3.x agents still work.** The Builder rebuilds their crontab from entries and env lines, without comments or blank lines, and turns all output off (Download, Copy text, the Install snippet and Changes only) until the agent is updated: without the ordered lines there are no reliable line numbers. Update agents with `scripts/install-agent.sh --update`.
+- The root crontab is read from the root-owned snapshot unit (`--root-snapshot-only` on the hub), as in 3.x. The install snippet uses `sudo`.
+
 ## [3.1.0] — 2026-11-30
 
 ### Changed

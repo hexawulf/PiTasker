@@ -36,7 +36,10 @@ export function BuilderOutput({
   /** 1-based line numbers of the rows that hold [REDACTED]. */
   lockedLineNos: number[];
   waiting: boolean;
-  installed: boolean;
+  /** exact: the node holds the generated file (hash or text); redacted-
+   * unchecked: it matched only with its [REDACTED] lines redacted alike;
+   * placeholder: the node's REAL file holds the literal [REDACTED] text. */
+  installed: "exact" | "redacted-unchecked" | "placeholder" | null;
 }) {
   const { toast } = useToast();
   const [showSnippet, setShowSnippet] = useState(false);
@@ -145,9 +148,22 @@ export function BuilderOutput({
           crontab matches this draft.
         </p>
       )}
-      {installed && (
-        <p className="rounded-lg border border-pi-success bg-pi-success-soft p-2 text-xs text-pi-text" data-testid="verify-status">
-          Installed ✓ — the node&apos;s crontab matches this draft. The draft is closed.
+      {installed === "placeholder" && (
+        <p className="rounded-lg border border-pi-error bg-pi-error-soft p-2 text-xs text-pi-text" data-testid="verify-status" data-result="placeholder">
+          Installed, but broken: the node&apos;s crontab holds the literal [REDACTED] placeholder (its hash equals this file, which has the placeholder in it). Put the
+          real value back on the node, or move the secret into a file the script sources. The draft is closed.
+        </p>
+      )}
+      {installed && installed !== "placeholder" && (
+        <p className="rounded-lg border border-pi-success bg-pi-success-soft p-2 text-xs text-pi-text" data-testid="verify-status" data-result={installed}>
+          {installed === "exact" ? (
+            <>Installed ✓ — the node&apos;s crontab matches this draft. The draft is closed.</>
+          ) : (
+            <>
+              Installed ✓ (redacted lines unchecked) — the node&apos;s crontab matches this draft except for the [REDACTED] values, which the hub never sees.
+              Check on the node that each one holds the real value, not the placeholder. The draft is closed.
+            </>
+          )}
         </p>
       )}
     </div>

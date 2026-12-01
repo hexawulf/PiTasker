@@ -10,7 +10,7 @@ import { toast } from "@/hooks/use-toast";
 import { diagnosticsLine } from "@/lib/diagnostics";
 
 const REPO = "https://github.com/hexawulf/PiTasker";
-const RELEASE_NOTES = `${REPO}/blob/main/CHANGELOG.md#300--2026-11-29`;
+const RELEASE_NOTES = `${REPO}/blob/main/CHANGELOG.md#400--unreleased`;
 const SITE = "https://pitasker.dev/";
 
 function Diagnostics() {
@@ -81,7 +81,8 @@ export default function AboutModal() {
             <h2 className="mb-1 font-bold">Tech Stack</h2>
             <ul className="list-outside list-disc space-y-1 pl-5">
               <li>Backend: Node.js, Express 5, TypeScript</li>
-              <li>Scheduling: the user&apos;s crontab, read-only (4.0: no built-in scheduler or runner)</li>
+              <li>Scheduling: cron itself — PiTasker reads crontabs and never writes one (4.0: no built-in scheduler or runner)</li>
+              <li>Output: download, copy, or a hash-checked install snippet you paste on the node</li>
               <li>Frontend: React 19, Vite, TypeScript</li>
               <li>Styling: Tailwind CSS 4, Shadcn/ui (PiDeck 2.0 design tokens)</li>
               <li>State Management: TanStack Query</li>
@@ -112,7 +113,7 @@ export default function AboutModal() {
           </div>
           <div>
             <p data-testid="about-version">Version: v{version ?? "…"}</p>
-            <p>Release notes: <a href={RELEASE_NOTES} className="text-pi-accent-text underline underline-offset-2" target="_blank" rel="noopener noreferrer">v3.0.0 · November 2026</a></p>
+            <p>Release notes: <a href={RELEASE_NOTES} className="text-pi-accent-text underline underline-offset-2" target="_blank" rel="noopener noreferrer">v4.0.0 · Crontab Builder</a></p>
           </div>
           <Diagnostics />
         </div>
