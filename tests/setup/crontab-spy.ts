@@ -25,6 +25,10 @@ const deny = (call: string, argv: readonly unknown[]) => {
 function checkArgs(call: string, file: unknown, argv: unknown): void {
   if (typeof file !== "string") return;
   const args = Array.isArray(argv) ? argv : [];
+  if (/\s/.test(file)) {
+    checkShellCommand(call, file); // spawn("crontab -r", { shell: true }) and friends
+    return;
+  }
   if (crontabish(file)) {
     if (args.length !== ALLOWED.length || args.some((a, i) => a !== ALLOWED[i])) deny(call, args);
   } else {

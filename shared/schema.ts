@@ -150,7 +150,7 @@ const draftLineSchema = z
   .object({ kind: z.enum(["job", "env", "comment", "blank"]), text: z.string().max(4000) })
   .strict()
   .refine((l) => l.kind === "blank" || l.text.length > 0, { message: "only blank rows may be empty" })
-  .refine((l) => !/[\r\n]/.test(l.text), { message: "a row is one line" });
+  .refine((l) => !/[\r\n]/.test(l.text.replace(/\r$/, "")), { message: "a row is one line" }); // a single trailing \r is a CRLF file, not a second line
 
 export const draftDocSchema = z
   .object({

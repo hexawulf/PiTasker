@@ -40,7 +40,9 @@ export function createApp(opts: AppOptions = {}): Express {
     installCsp(app, opts.staticDir);
   }
 
-  app.use(express.json({ limit: "100kb" }));
+  // 1mb: a draft holds up to 2000 rows x 4000 chars (shared/schema.ts); 100kb
+  // rejected real drafts mid-size. Every route still validates with zod.
+  app.use(express.json({ limit: "1mb" }));
   app.use(
     session({
       store: opts.sessionStore,

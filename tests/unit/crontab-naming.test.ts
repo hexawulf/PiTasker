@@ -13,7 +13,7 @@ describe("nameForJob", () => {
   });
 
   it("skips leading environment assignments", () => {
-    expect(name("TZ=Asia/Taipei LANG=C /home/user/bin/nightreport.sh >> /home/user/logs/w.log 2>&1")).toBe("nightreport.sh");
+    expect(name("TZ=Europe/Berlin LANG=C /home/user/bin/nightreport.sh >> /home/user/logs/w.log 2>&1")).toBe("nightreport.sh");
   });
 
   it("skips interpreters and their flags", () => {
@@ -31,7 +31,7 @@ describe("nameForJob", () => {
 
   it("skips kuma-push-run.sh and its monitor up to --", () => {
     expect(name("/home/user/bin/kuma-push-run.sh duckdns -- /home/user/bin/duckdns/duck.sh >> /home/user/logs/d.log 2>&1")).toBe("duck.sh");
-    expect(name("TZ=Asia/Taipei /home/user/bin/kuma-push-run.sh nightreport -- /home/user/bin/nightreport.sh")).toBe("nightreport.sh");
+    expect(name("TZ=Europe/Berlin /home/user/bin/kuma-push-run.sh nightreport -- /home/user/bin/nightreport.sh")).toBe("nightreport.sh");
   });
 
   it("falls back to the first word when nothing else is left", () => {

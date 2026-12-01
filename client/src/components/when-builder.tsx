@@ -149,7 +149,9 @@ export function WhenBuilder({
               <Input aria-label="At minute" className="h-8 w-16 px-2 font-mono" value={String(parsed.minute)} onChange={(e) => emit({ ...parsed, minute: nOr(e.target.value, parsed.minute, 0, 59) })} />
             </p>
           )}
-          <QuietMinute used={usedMinutes} every={parsed.every} onPick={(m) => emit(parsed.unit === "minutes" ? { ...parsed, start: m } : { ...parsed, minute: m })} />
+          {/* usedMinutes are minute offsets: for the hour interval the relevant
+              period is the hour (60), not the hour step */}
+          <QuietMinute used={usedMinutes} every={parsed.unit === "minutes" ? parsed.every : 60} onPick={(m) => emit(parsed.unit === "minutes" ? { ...parsed, start: m } : { ...parsed, minute: m })} />
         </div>
       ) : active === "hourly" && parsed.mode === "hourly" ? (
         <div className="space-y-2">

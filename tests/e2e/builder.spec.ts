@@ -2,7 +2,8 @@
 // (.e2e/crontab = tests/fixtures/crontab.curated) and the fixture fleet hosts.
 // Nothing writes anything: the only server-side effect is the Builder's own
 // draft (PUT /api/drafts), which never leaves the hub.
-import { expect, test, crontab } from "./helpers";
+import fs from "fs";
+import { crontab, CRONTAB, CURATED, expect, test, toastText } from "./helpers";
 
 const LIVE = crontab();
 
@@ -104,6 +105,41 @@ test("a new blank crontab starts empty; the live file stays untouched", async ({
   await expect(page.getByTestId("diff")).toBeVisible(); // everything is new
   await page.getByTestId("discard-draft").click();
   await expect(page.getByTestId("diff-identical")).toBeVisible();
+});
+
+test("copy to a node's draft appends, never replaces", async ({ page }) => {
+  const job = page.locator('[data-testid="job-row"]', { hasText: "4 7 * * *" }).first();
+  await job.getByTestId("copy-target").selectOption("beta/zk");
+  await job.getByRole("button", { name: "Copy", exact: true }).click();
+  await expect(toastText(page, /Copied to the draft of beta\/zk/)).toBeVisible();
+
+  // the target's builder shows its own rows plus exactly one added line
+  await page.goto("/tasks?host=beta");
+  await expect(page.getByTestId("builder")).toBeVisible();
+  await expect(page.getByTestId("diff").locator(".diff-add")).toHaveCount(1);
+  await expect(page.getByTestId("diff").locator(".diff-del")).toHaveCount(0);
+  await expect(page.getByTestId("diff")).toContainText("added: 4 7 * * *");
+});
+
+test("a draft keeps the hash it was loaded from; the stale banner survives autosaves", async ({ page }) => {
+  const job = page.locator('[data-testid="job-row"]', { hasText: "4 7 * * *" }).first();
+  await job.getByLabel("Minute").first().fill("30");
+  await expect(page.getByTestId("draft-status")).toContainText("Draft saved", { timeout: 10_000 });
+
+  // the crontab changes out of band: the live hash moves, the draft's does not
+  fs.writeFileSync(CRONTAB, CURATED.replace("4 7 * * *", "5 7 * * *"));
+  // force the hub to re-collect (its snapshot is cached for 60 s server-side)
+  await page.evaluate(() => fetch("/api/fleet?refresh=1", { credentials: "same-origin" }));
+  await page.reload();
+  await expect(page.getByTestId("draft-stale")).toBeVisible();
+
+  // an edit autosaves against the hash the draft was LOADED from — the banner
+  // must survive it (a save with the live hash would silently un-stale it)
+  const edited = page.locator('[data-testid="job-row"]', { hasText: "30 7 * * *" }).first();
+  await edited.getByLabel("Minute").first().fill("45");
+  await expect(page.getByTestId("draft-status")).toContainText("Draft saved", { timeout: 10_000 });
+  await page.reload();
+  await expect(page.getByTestId("draft-stale")).toBeVisible();
 });
 
 test("Fleet's host section links into the Builder for that node", async ({ page }) => {

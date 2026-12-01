@@ -40,6 +40,9 @@ describe("the suite-wide crontab spy (tests/setup/crontab-spy.ts)", () => {
     expect(() => cp.spawnSync("crontab", ["-l", "-u", "root"])).toThrow(/Invariant R violated/);
     expect(() => cp.exec("crontab -e")).toThrow(/Invariant R violated/);
     expect(() => cp.execSync("crontab -r")).toThrow(/Invariant R violated/);
+    // a "file" that is really a command line (spawn …, { shell: true })
+    expect(() => cp.spawn("crontab -r", { shell: true })).toThrow(/Invariant R violated/);
+    expect(() => cp.spawnSync("nice crontab -e", { shell: true })).toThrow(/Invariant R violated/);
     // the only allowed argv passes through to the (fake) binary
     fs.writeFileSync(process.env.FAKE_CRONTAB_FILE!, "# ok\n");
     expect(() => cp.execFile("crontab", ["-l"])).not.toThrow();

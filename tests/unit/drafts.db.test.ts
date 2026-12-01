@@ -64,6 +64,10 @@ describe.skipIf(!hasPg)("drafts routes", () => {
     expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: { lines: [{ kind: "job", text: "" }], trailingNewline: true } })).status).toBe(400);
     // one row is one line: an embedded newline would break "replace line n" output
     expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: { lines: [{ kind: "job", text: "0 0 * * * x\nSHELL=x" }], trailingNewline: true } })).status).toBe(400);
+    // a CRLF crontab's rows carry a single trailing \r: still one line, saves
+    expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: { lines: [{ kind: "job", text: "0 0 * * * x\r" }, { kind: "env", text: "MAILTO=\"\"\r" }], trailingNewline: true } })).status).toBe(200);
+    // a \r in the middle is a second line, not a file ending
+    expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: { lines: [{ kind: "job", text: "0 0 * * * x\rmore" }], trailingNewline: true } })).status).toBe(400);
   });
 
   it("DELETE throws the draft away", async () => {

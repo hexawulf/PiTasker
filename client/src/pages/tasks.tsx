@@ -14,7 +14,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Copy, Lock, Plus, Trash2 } from "lucide-react";
 import type { CrontabSource, FleetHost, ScriptInfo } from "@shared/fleet";
 import { parseCron } from "@shared/cron";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import {
   jobLine,
   nameComment,
@@ -103,16 +103,20 @@ export default function TasksPage() {
   // empty. The draft query is settled before the rows render, so the choice is
   // deterministic; once edited, the doc belongs to the key until it changes.
   const key = `${hostId}/${owner}/${blank}`;
-  const [state, setState] = useState<{ key: string; doc: BuilderDoc } | null>(null);
+  const [state, setState] = useState<{ key: string; doc: BuilderDoc; baseHash: string } | null>(null);
   const draftSettled = blank || draft.isSuccess || draft.isError;
-  const initialDoc = (): BuilderDoc => {
-    if (blank) return { rows: [], trailingNewline: true };
-    if (draft.data?.doc && hostId === draft.data.node && owner === draft.data.owner) return rowsFromDraft(draft.data.doc.lines, draft.data.doc.trailingNewline);
-    if (liveDoc) return liveDoc;
-    return { rows: [], trailingNewline: true };
-  };
-  const doc = state?.key === key ? state.doc : initialDoc();
-  const setDoc = (d: BuilderDoc) => setState({ key, doc: d });
+  // What the doc loads with, and the base hash it must KEEP saving against: a
+  // draft loaded from hash X stays tied to X even after the live file moves to
+  // Y (that is what makes the stale banner and B3's install check honest).
+  const initial = useMemo(() => {
+    if (blank) return { doc: { rows: [], trailingNewline: true }, baseHash: "" };
+    if (draft.data?.doc && hostId === draft.data.node && owner === draft.data.owner) return { doc: rowsFromDraft(draft.data.doc.lines, draft.data.doc.trailingNewline), baseHash: draft.data.baseHash };
+    if (liveDoc) return { doc: liveDoc, baseHash: source?.hash ?? "" };
+    return { doc: { rows: [], trailingNewline: true }, baseHash: "" };
+  }, [key, draft.data, liveDoc, blank, source]); // eslint-disable-line react-hooks/exhaustive-deps
+  const doc = state?.key === key ? state.doc : initial.doc;
+  const baseHash = state?.key === key ? state.baseHash : initial.baseHash;
+  const setDoc = (d: BuilderDoc) => setState({ key, doc: d, baseHash });
   const resetDoc = () => setState(null);
 
   const rows = useMemo(() => doc.rows, [doc]);
@@ -122,7 +126,7 @@ export default function TasksPage() {
 
   // ─── draft autosave (debounced) ───────────────────────────────────────────
   const saveDraft = useMutation({
-    mutationFn: (d: BuilderDoc) => api<DraftResponse>("PUT", `/api/drafts/${hostId}/${owner}`, { baseHash: blank ? "" : source?.hash ?? "", doc: { lines: d.rows.map((r) => ({ kind: r.kind, text: r.text })), trailingNewline: d.trailingNewline } }),
+    mutationFn: (d: BuilderDoc) => api<DraftResponse>("PUT", `/api/drafts/${hostId}/${owner}`, { baseHash, doc: { lines: d.rows.map((r) => ({ kind: r.kind, text: r.text })), trailingNewline: d.trailingNewline } }),
   });
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const serialized = useMemo(() => (doc ? serialize(doc) : ""), [doc]);
@@ -146,8 +150,11 @@ export default function TasksPage() {
         /* already gone */
       }
       qc.setQueryData(["/api/drafts", hostId, owner], null);
+    } else {
+      // leaving a blank: a blank autosave may have replaced the saved draft on
+      // the hub, so the cached one is stale — refetch before the rows render
+      qc.invalidateQueries({ queryKey: ["/api/drafts", hostId, owner] });
     }
-    // leaving a blank draft never deletes anything: back to the live file
     setBlank(false);
     resetDoc();
   };
@@ -195,21 +202,33 @@ export default function TasksPage() {
 
   const copyToNode = async (i: number, targetHost: string, targetOwner: Owner) => {
     const row = rows[i];
-    // append, never replace: an existing draft keeps its rows and base hash,
-    // and a fresh draft starts from the target's live crontab
+    // append, never replace: an existing draft keeps its rows, base hash and
+    // trailing-newline; without one, the copy lands on the target's LIVE rows
+    // (so nothing is lost), or is refused when they cannot be rebuilt (3.x).
     let baseHash: string;
-    let lines: { kind: RowKind; text: string }[] = [];
-    const existing = await api<DraftResponse | null>("GET", `/api/drafts/${targetHost}/${targetOwner}`).catch(() => null);
+    let lines: { kind: RowKind; text: string }[];
+    let trailingNewline: boolean;
+    const existing = await api<DraftResponse | null>("GET", `/api/drafts/${targetHost}/${targetOwner}`).catch((e: unknown) => {
+      if (e instanceof ApiError && e.status === 404) return null; // simply no draft yet
+      throw e; // a real failure must not look like "no draft"
+    });
     if (existing?.doc) {
       lines = existing.doc.lines;
       baseHash = existing.baseHash;
+      trailingNewline = existing.doc.trailingNewline;
     } else {
       const tHost = hosts.find((h) => h.id === targetHost);
       const tSource = tHost?.snapshot?.sources.find((src): src is CrontabSource => src.kind === "crontab" && src.owner === targetOwner);
-      baseHash = tSource?.hash ?? "";
+      if (!tSource?.lines) {
+        toast({ title: "Could not copy", description: "That node runs a 3.x agent: open its crontab in the Builder once first, then copy." });
+        return;
+      }
+      lines = tSource.lines.map((l) => ({ kind: l.kind, text: l.text }));
+      baseHash = tSource.hash ?? "";
+      trailingNewline = tSource.trailingNewline ?? true;
     }
     try {
-      await api("PUT", `/api/drafts/${targetHost}/${targetOwner}`, { baseHash, doc: { lines: [...lines, { kind: row.kind, text: row.text }], trailingNewline: true } });
+      await api("PUT", `/api/drafts/${targetHost}/${targetOwner}`, { baseHash, doc: { lines: [...lines, { kind: row.kind, text: row.text }], trailingNewline } });
       toast({ title: `Copied to the draft of ${targetHost}/${targetOwner}` });
     } catch {
       toast({ title: "Could not copy", description: "Saving the draft on the hub failed. Try again." });
@@ -296,6 +315,11 @@ export default function TasksPage() {
       </div>
 
       {!host && <p className="mb-4 text-sm text-pi-error">No node to build for. Add nodes on the Fleet tab.</p>}
+      {blank && draft.data && (
+        <p className="mb-4 rounded-lg border border-pi-warning p-2 text-xs text-pi-warning" data-testid="blank-overwrites">
+          A saved draft exists for this node — your first edit replaces it. Use "Back to the live file" before editing to keep it.
+        </p>
+      )}
       {host && !source && !blank && <p className="mb-4 rounded-lg border border-pi-warning p-2 text-sm text-pi-warning">This node has no {owner} crontab. Start a blank one.</p>}
       {legacy && !blank && (
         <p className="mb-4 rounded-lg border border-pi-warning p-2 text-xs text-pi-warning" data-testid="legacy-warning">
@@ -311,7 +335,7 @@ export default function TasksPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,38%)]">
         {/* ── Rows ── */}
         <div className="space-y-2">
-          {rows.length === 0 && <p className="rounded-xl border border-dashed border-pi-border p-6 text-center text-sm text-pi-text-muted">No rows. Add one below — the full file lands in B3's output; for now, copy it from the preview.</p>}
+          {rows.length === 0 && <p className="rounded-xl border border-dashed border-pi-border p-6 text-center text-sm text-pi-text-muted">No rows. Add one below — the output step (download / copy / install snippet) comes with the next release step, and a file with redacted rows will need its changes-only output.</p>}
           {rows.map((r, i) =>
             r.kind === "job" ? (
               <JobCard
@@ -332,6 +356,7 @@ export default function TasksPage() {
                 onCommand={(cmd) => setCommand(r, cmd)}
                 onToggle={() => toggleEnabled(r)}
                 onCopy={copyToNode}
+                onRawText={(text) => patchRow(r.id, text)}
               />
             ) : (
               <div key={r.id} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-pi-border bg-pi-card px-2.5 py-1.5" data-testid={`${r.kind}-row`}>
@@ -447,6 +472,7 @@ function JobCard({
   onCommand,
   onToggle,
   onCopy,
+  onRawText,
 }: {
   row: BuilderRow;
   index: number;
@@ -464,21 +490,32 @@ function JobCard({
   onCommand: (command: string) => void;
   onToggle: () => void;
   onCopy: (i: number, host: string, owner: Owner) => void;
+  onRawText: (text: string) => void;
 }) {
   const parts = parseJobLine(row.text);
   const [target, setTarget] = useState("");
   const disabled = !!parts?.prefix;
   if (row.locked || !parts) {
-    // a locked or unparseable job row: read-only, never rebuilt
+    // a locked job row is read-only, never rebuilt; an unparseable one keeps
+    // its text editable as a raw line (nothing else would be safe to touch)
     return (
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-pi-border bg-pi-card px-3 py-2" data-testid="job-row">
-        <code className="min-w-0 flex-1 truncate font-mono text-xs" title={row.text}>
-          {row.text}
-        </code>
         {row.locked ? (
-          <LockedBadge />
+          <>
+            <code className="min-w-0 flex-1 truncate font-mono text-xs" title={row.text}>
+              {row.text}
+            </code>
+            <LockedBadge />
+          </>
         ) : (
-          <span className="text-[10px] text-pi-warning">not a job line PiTasker can parse — edit it as text below</span>
+          <Input
+            aria-label="Job line (raw)"
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs"
+            value={row.text}
+            onChange={(e) => onRawText(e.target.value)}
+            spellCheck={false}
+            autoComplete="off"
+          />
         )}
         <RowActions index={index} last={index === rows.length - 1} onMove={onMove} onDuplicate={onDuplicate} onDelete={onDelete} />
       </div>
