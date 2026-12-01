@@ -252,10 +252,12 @@ test("a node that holds the literal [REDACTED] placeholder is reported as broken
     await expect(async () => {
       await page.evaluate(() => fetch("/api/fleet?refresh=1", { credentials: "same-origin" }));
       await page.reload();
-      await expect(page.getByTestId("verify-status")).toHaveAttribute("data-result", "placeholder", { timeout: 3_000 });
+      await expect(page.getByTestId("verify-status")).toContainText("Installed", { timeout: 3_000 });
     }).toPass({ timeout: 60_000, intervals: [5_000] });
-    await expect(page.getByTestId("verify-status")).toContainText("Installed, but broken");
+    // what the page says once the install is seen: broken, never a ✓
     await expect(page.getByTestId("verify-status")).not.toContainText("✓");
+    await expect(page.getByTestId("verify-status")).toContainText("Installed, but broken");
+    await expect(page.getByTestId("verify-status")).toHaveAttribute("data-result", "placeholder");
   } finally {
     fs.writeFileSync(betaCrontab, original);
     await expect(async () => {
