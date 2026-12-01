@@ -10,7 +10,7 @@ import { toast } from "@/hooks/use-toast";
 import { diagnosticsLine } from "@/lib/diagnostics";
 
 const REPO = "https://github.com/hexawulf/PiTasker";
-const RELEASE_NOTES = `${REPO}/blob/main/CHANGELOG.md#400--unreleased`;
+const RELEASE_NOTES = `${REPO}/blob/main/CHANGELOG.md#400--2026-12-02`;
 const SITE = "https://pitasker.dev/";
 
 function Diagnostics() {

@@ -3,7 +3,7 @@
 All notable changes to PiTasker. Versions follow semver per phase
 (docs/plans/2.0.md): 2.0.0 = P1 + P2.
 
-## [4.0.0] — UNRELEASED
+## [4.0.0] — 2026-12-02
 
 **Crontab Builder, read-only everywhere.** PiTasker no longer writes a crontab and no longer runs a job (Invariant R). It reads every crontab in the fleet and helps you build a new one; you install the output on the node yourself. Plan: [docs/plans/4.0-crontab-builder.md](docs/plans/4.0-crontab-builder.md).
 
