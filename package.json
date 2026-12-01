@@ -1,6 +1,6 @@
 {
   "name": "pitasker",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -87,6 +87,7 @@
     "qs": "^6.17.1",
     "rimraf": "^6.1.4",
     "source-map-js": "^1.2.2",
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "websocket-driver": "^0.8.3"
   }
 }
