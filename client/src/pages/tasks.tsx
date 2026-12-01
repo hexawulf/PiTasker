@@ -586,11 +586,11 @@ export default function TasksPage() {
   // Jobs view: a divider is a 1px rule, a blank line a small gap; their row
   // controls show on hover or keyboard focus only.
   const renderQuiet = (i: number, style: "divider" | "blank") => (
-    <div className="group flex h-5 items-center gap-1.5 rounded px-1 focus-within:bg-pi-card hover:bg-pi-card" data-testid={style === "divider" ? "divider-line" : "blank-gap"}>
+    <div className={cn("group relative flex items-center rounded px-1 focus-within:bg-pi-card hover:bg-pi-card", style === "divider" ? "h-3" : "-my-1 h-2")} data-testid={style === "divider" ? "divider-line" : "blank-gap"}>
       {style === "divider" ? <div role="separator" aria-label={`divider line ${i + 1}`} className="h-px flex-1 bg-pi-border" /> : <div className="flex-1">
           <span className="sr-only">blank line {i + 1}</span>
         </div>}
-      <RowActions index={i} last={i === rows.length - 1} onMove={moveRow} onDuplicate={duplicateRow} onDelete={deleteRow} className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100" />
+      <RowActions index={i} last={i === rows.length - 1} onMove={moveRow} onDuplicate={duplicateRow} onDelete={deleteRow} className="absolute right-0 top-1/2 z-10 -translate-y-1/2 rounded-md bg-pi-card opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100" />
     </div>
   );
 
@@ -895,7 +895,7 @@ function JobCard({
     return (
       <article className={cn("rounded-xl border border-pi-border bg-pi-card", collapsed ? "px-3 py-2" : "space-y-2 p-3")} data-testid="job-row" data-collapsed={collapsed}>
         <div className="flex items-center gap-2">
-          <button type="button" className={cn(disclosureCls, "flex-1")} aria-expanded={!collapsed} aria-label={label} onClick={onToggleCollapsed} data-testid="job-toggle">
+          <button type="button" className={cn(disclosureCls, collapsed ? "flex-1" : "shrink-0 p-1")} aria-expanded={!collapsed} aria-label={label} onClick={onToggleCollapsed} data-testid="job-toggle">
             {collapsed ? <ChevronRight className="h-4 w-4 shrink-0 text-pi-text-muted" aria-hidden /> : <ChevronDown className="h-4 w-4 shrink-0 text-pi-text-muted" aria-hidden />}
             {collapsed && (
               <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">

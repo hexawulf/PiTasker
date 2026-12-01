@@ -75,7 +75,7 @@ export function StructuredRows({
           <section key={id} aria-label={sec.title} className="space-y-2 pt-1" data-testid="section">
             <button type="button" className={cn(disclosureCls, "w-full border-b border-pi-border pb-1")} aria-expanded={open} onClick={() => toggleSection(id)} data-testid="section-toggle">
               {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-pi-text-muted" aria-hidden /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-pi-text-muted" aria-hidden />}
-              <span className="min-w-0 truncate text-xs font-semibold text-pi-text [font-variant-caps:all-small-caps] tracking-wide">{sec.title}</span>
+              <span className="min-w-0 truncate text-sm font-semibold tracking-wide text-pi-text [font-variant-caps:all-small-caps]">{sec.title}</span>
               <span className="text-xs text-pi-text-muted">
                 · {sec.jobs} {sec.jobs === 1 ? "job" : "jobs"}
               </span>
