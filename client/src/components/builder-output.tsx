@@ -9,7 +9,7 @@
 import { useState } from "react";
 import { Check, Copy, Download, ListChecks } from "lucide-react";
 import { serialize, type BuilderDoc } from "@/lib/builder";
-import { changesOnlyText, downloadName, fullFileText, installSnippet } from "@/lib/output";
+import { changesOnlyText, downloadName, fullFileText, installSnippet, redactedAdds } from "@/lib/output";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 
@@ -124,6 +124,12 @@ export function BuilderOutput({
       {showChanges && !changesDisabled && (
         <div className="space-y-1">
           <p className="text-xs text-pi-text-muted">For `crontab -e`, by hand: the line numbers are the live file&apos;s.</p>
+          {redactedAdds(liveText, serialize(doc)).length > 0 && (
+            <p className="rounded-lg border border-pi-warning bg-pi-warning-soft p-2 text-xs text-pi-text" data-testid="changes-redacted-add">
+              This list adds a line that holds {"[REDACTED]"} (a moved locked row is deleted and added again). The hub never has the real value: type it on the node
+              yourself, or move the secret into a file the script sources. Typed as shown, the node gets the placeholder.
+            </p>
+          )}
           <pre tabIndex={0} role="region" aria-label="The changes-only list" className="max-h-64 overflow-auto rounded-md border border-pi-border bg-pi-darker p-2 font-mono text-[11px] leading-4" data-testid="changes-only">
             {changesOnlyText(liveText, serialize(doc))}
           </pre>

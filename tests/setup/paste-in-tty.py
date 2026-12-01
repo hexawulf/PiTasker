@@ -63,7 +63,9 @@ ran = r"(?m)^(Backup: /|REFUSING to install|NOTE: no base hash)"
 if not re.search(ran, clean(buf[start:])):
     os.write(fd, b"\r")  # bracketed paste waits for Enter
 start = len(buf)
-read_until(r"(?m)^Install this crontab\? \[y/N\] |^Reload the node in PiTasker and build again\.$", 15)
+# the snippet either asks, or refuses (a hash mismatch ends with "Reload…";
+# an unreadable crontab with the error it got, then exit)
+read_until(r"(?m)^Install this crontab\? \[y/N\] |^Reload the node in PiTasker and build again\.$|^REFUSING to install: the live crontab could not be read:\n.+\n", 15)
 if not re.search(r"(?m)^REFUSING to install", clean(buf[start:])):
     # answer only a snippet that asks: a refusing one has exited already
     os.write(fd, answer.encode() + b"\r")

@@ -107,6 +107,16 @@ export function changesOnly(liveText: string, newText: string): ChangeOp[] {
   return ops;
 }
 
+/** Lines the changes-only list would have the operator ADD that hold
+ * [REDACTED] (a moved locked row is a delete + an add): the hub never has
+ * the real value, so typed as shown the node gets the placeholder — and the
+ * agent would redact it alike, so nothing downstream could tell. */
+export function redactedAdds(liveText: string, newText: string): string[] {
+  return changesOnly(liveText, newText).flatMap((op) => (op.op === "delete" ? [] : op.lines.filter((l) => l.includes(REDACTED_MARK))));
+}
+
+const REDACTED_ADD_WARNING = `    ! holds ${REDACTED_MARK}: type the real value on the node (the hub never has it), or move the secret into a file the script sources`;
+
 /** The changes-only list as copyable text (empty changes → "No changes."). */
 export function changesOnlyText(liveText: string, newText: string): string {
   const ops = changesOnly(liveText, newText);
@@ -115,11 +125,11 @@ export function changesOnlyText(liveText: string, newText: string): string {
   for (const op of ops) {
     if (op.op === "add") {
       out.push(op.afterLine === null ? "ADD at the top (before line 1):" : `ADD after line ${op.afterLine}:`);
-      for (const l of op.lines) out.push(`  + ${l}`);
+      for (const l of op.lines) out.push(`  + ${l}`, ...(l.includes(REDACTED_MARK) ? [REDACTED_ADD_WARNING] : []));
     } else if (op.op === "replace") {
       out.push(`REPLACE line ${op.line}:`);
       for (const l of op.oldLines) out.push(`  - ${l}`);
-      for (const l of op.lines) out.push(`  + ${l}`);
+      for (const l of op.lines) out.push(`  + ${l}`, ...(l.includes(REDACTED_MARK) ? [REDACTED_ADD_WARNING] : []));
     } else {
       out.push(`DELETE line ${op.line}:`);
       for (const l of op.oldLines) out.push(`  - ${l}`);
@@ -132,19 +142,29 @@ export function changesOnlyText(liveText: string, newText: string): string {
 
 const CRONTAB_CALLS = {
   zk: {
-    list: 'crontab -l',
-    // a plain redirect is fine as the user: the backup is theirs
-    backup: 'crontab -l >"$backup" 2>/dev/null || :',
+    list: "crontab -l",
     install: 'crontab "$tmp"',
   },
   root: {
-    list: 'sudo crontab -u root -l',
-    // piped, not redirected: sudo does not affect redirects (SC2024), and
-    // the backup still lands in the operator's $HOME/backups
-    backup: 'sudo crontab -u root -l 2>/dev/null | cat >"$backup" || :',
+    // the listing goes to the operator's own temp file: that the redirect is
+    // not done by sudo is the point (SC2024 is about protected files)
+    list: "sudo crontab -u root -l",
     install: 'sudo crontab -u root "$tmp"',
   },
 } as const;
+
+/** sha256 of an empty file: the base of a build for a node with no crontab
+ * (a blank build, or no snapshot of it). An empty base is never "unchecked":
+ * the snippet then refuses unless the live crontab is empty too. */
+export const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+/** The hash the snippet compares the live crontab with. Fails CLOSED: an
+ * empty base means "expect no crontab", and anything that is not a sha256
+ * hex can never match, so the snippet refuses (B3 review r2 #1). */
+export function expectedLiveHash(baseHash: string): string {
+  if (baseHash === "") return EMPTY_SHA256;
+  return /^[0-9a-f]{64}$/.test(baseHash) ? baseHash : "invalid-base-hash";
+}
 
 /** A heredoc delimiter that cannot occur as a line of the text it wraps. */
 export function heredocDelim(text: string, prefix = "PITASKER_CRONTAB_EOF"): string {
@@ -169,14 +189,14 @@ export function heredocDelim(text: string, prefix = "PITASKER_CRONTAB_EOF"): str
  * - the y/N answer is read from /dev/tty, so it can never swallow a line of
  *   the paste (stdin of that sh is the heredoc).
  * Inside, POSIX sh, shellcheck-clean. It
- * 1. refuses if the live crontab no longer matches the base hash (someone
- *    changed it since it was loaded),
- * 2. backs the live crontab up to $HOME/backups/crontab-<ts>.bak,
+ * 1. refuses if the live crontab cannot be read, or does not match the base
+ *    hash (someone changed it since it was loaded). It always checks: an
+ *    empty base (a blank build, or a node PiTasker has no snapshot of) means
+ *    "expect no crontab", and a malformed one never matches (fails closed),
+ * 2. backs that same live read up to $HOME/backups/crontab-<ts>.bak,
  * 3. shows the diff,
  * 4. installs only after the operator answers y,
  * 5. prints the new hash.
- * A blank crontab (no base hash) is not refused, only warned about: there
- * is nothing to mismatch against.
  */
 export function installSnippet(doc: BuilderDoc, node: string, owner: "zk" | "root", baseHash: string): string {
   const outer = heredocDelim(installSnippetScript(doc, node, owner, baseHash), "PITASKER_INSTALL_EOF");
@@ -237,38 +257,51 @@ export function installSnippetScript(doc: BuilderDoc, node: string, owner: "zk" 
   const text = installFileText(doc);
   const eof = heredocDelim(text);
   const call = CRONTAB_CALLS[owner];
-  const base = /^[0-9a-f]*$/.test(baseHash) ? baseHash : "";
+  const base = expectedLiveHash(baseHash);
   const label = node.replace(/[^A-Za-z0-9._-]/g, "_");
   return [
     `# PiTasker - install the crontab built for ${label} (${owner}).`,
     `# Run it ON ${label}, as ${owner === "root" ? "a user that may sudo" : owner}.`,
-    `# It refuses if the live crontab changed since this was built, backs up to`,
-    `# $HOME/backups, shows the diff, and installs only after you answer y.`,
+    `# It refuses if the live crontab is not the one this was built from (or`,
+    `# cannot be read), backs up to $HOME/backups, shows the diff, and installs`,
+    `# only after you answer y.`,
     `set -eu`,
     ``,
     `base_hash='${base}'`,
     `tmp="$(mktemp)"`,
-    `trap 'rm -f "$tmp"' EXIT`,
+    `live="$(mktemp)"`,
+    `err="$(mktemp)"`,
+    `trap 'rm -f "$tmp" "$live" "$err"' EXIT`,
     ``,
     ...payloadLines(text, eof),
     ``,
-    `live_hash="$(${call.list} 2>/dev/null | sha256sum | cut -d' ' -f1)"`,
-    `if [ -n "$base_hash" ]; then`,
-    `  if [ "$live_hash" != "$base_hash" ]; then`,
-    `    echo "REFUSING to install: the live crontab changed since this was built."`,
-    `    echo "  live now:            $live_hash"`,
-    `    echo "  this was built from: $base_hash"`,
-    `    echo "Reload the node in PiTasker and build again."`,
-    `    exit 1`,
-    `  fi`,
+    `# the live crontab: "no crontab" is an empty one; any other error refuses`,
+    `# shellcheck disable=SC2024`,
+    `if ${call.list} >"$live" 2>"$err"; then`,
+    `  :`,
+    `elif grep -qi 'no crontab' "$err"; then`,
+    `  : >"$live"`,
     `else`,
-    `  echo "NOTE: no base hash (built from a blank crontab); the live file is NOT checked."`,
+    `  echo "REFUSING to install: the live crontab could not be read:"`,
+    `  cat "$err"`,
+    `  exit 1`,
+    `fi`,
+    `live_hash="$(sha256sum <"$live" | cut -d' ' -f1)"`,
+    `if [ "$live_hash" != "$base_hash" ]; then`,
+    `  echo "REFUSING to install: the live crontab is not the one this was built from."`,
+    `  echo "  live now:            $live_hash"`,
+    `  echo "  this was built from: $base_hash"`,
+    ...(baseHash === ""
+      ? [`  echo "  (built for a node with no crontab: the live one is not empty)"`]
+      : []),
+    `  echo "Reload the node in PiTasker and build again."`,
+    `  exit 1`,
     `fi`,
     ``,
     `ts="$(date +%Y%m%d-%H%M%S)"`,
     `backup="$HOME/backups/crontab-$ts.bak"`,
     `mkdir -p "$HOME/backups"`,
-    `${call.backup}`,
+    `cp "$live" "$backup"`,
     `echo "Backup: $backup"`,
     `echo "--- diff (live -> new) ---"`,
     `diff "$backup" "$tmp" || :`,

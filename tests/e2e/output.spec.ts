@@ -140,7 +140,7 @@ test("the snippet refuses on a base-hash mismatch and installs nothing (even wit
   const snippet = await snippetOf(page);
   const r = runSnippet(snippet, "y");
   expect(r.status, r.stdout).toBe("1");
-  expect(r.stdout).toContain("REFUSING to install: the live crontab changed since this was built.");
+  expect(r.stdout).toContain("REFUSING to install: the live crontab is not the one this was built from.");
   // the live file is untouched (still the out-of-band version, never the draft)
   expect(crontab()).toContain("5 7 * * *");
   expect(crontab()).not.toContain("30 7 * * *");
@@ -216,4 +216,20 @@ test("a locked [REDACTED] row disables the full-file output, says which row and 
   await expect(list).toContainText("Changes vs the live crontab");
   await expect(list).toContainText(/REPLACE line \d+:/);
   await expect(list).toContainText("*/20 * * * *");
+  // no added line holds [REDACTED] yet: no warning
+  await expect(page.getByTestId("changes-redacted-add")).toHaveCount(0);
+
+  // a locked row is never duplicated (the copy would carry the placeholder)
+  const locked = page.locator('[data-testid="job-row"]').filter({ hasText: "[REDACTED]" });
+  await locked.getByRole("button", { name: "Duplicate" }).click();
+  await expect(page.getByText("This row is locked").first()).toBeVisible();
+  await expect(page.locator('[data-testid="job-row"]').filter({ hasText: "[REDACTED]" })).toHaveCount(1);
+  // moving it (the last row) up past the two untouched jobs makes the list
+  // delete + ADD it — the diff keeps the two rows it passed, not the one
+  // moved: the add is flagged (B3 review r2 #2)
+  const lockedRow = () => page.locator('[data-testid="job-row"]').filter({ hasText: "[REDACTED]" });
+  await expect(lockedRow().getByRole("button", { name: "Move down" })).toBeDisabled();
+  for (let n = 0; n < 3; n++) await lockedRow().getByRole("button", { name: "Move up" }).click();
+  await expect(page.getByTestId("changes-redacted-add")).toBeVisible();
+  await expect(list).toContainText("! holds [REDACTED]: type the real value on the node");
 });

@@ -292,11 +292,17 @@ export default function TasksPage() {
       return next;
     });
 
-  const duplicateRow = (i: number) =>
+  // a locked row holds [REDACTED]: a copy would carry the placeholder, never
+  // the value (B3 review r2 #2), so it is not duplicated or copied to a node
+  const refuseLocked = () =>
+    toast({ title: "This row is locked", description: "It holds a redacted secret ([REDACTED]); the hub never has the real value. Copy the line on the node itself." });
+  const duplicateRow = (i: number) => {
+    if (rows[i]?.locked) return refuseLocked();
     setRows((rs) => {
       const copy = newRow(rs[i].kind, rs[i].text);
       return [...rs.slice(0, i + 1), copy, ...rs.slice(i + 1)];
     });
+  };
 
   const deleteRow = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
 
@@ -328,6 +334,7 @@ export default function TasksPage() {
     copyToNodeUnsafe(i, targetHost, targetOwner).catch(() => toast({ title: "Could not copy", description: "The target's draft could not be read. Nothing was changed; try again." }));
   const copyToNodeUnsafe = async (i: number, targetHost: string, targetOwner: Owner) => {
     const row = rows[i];
+    if (row?.locked) return refuseLocked();
     if (!blank && targetHost === hostId && targetOwner === owner) {
       // the open document IS that draft: append here, or the next autosave
       // would overwrite the hub copy and drop the row (r3 minor 2)

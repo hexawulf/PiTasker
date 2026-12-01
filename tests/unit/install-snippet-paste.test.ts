@@ -24,6 +24,7 @@ const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const PASTE = path.join(ROOT, "tests", "setup", "paste-in-tty.py");
 const FAKES = path.join(ROOT, "tests", "fakes");
 const CURATED = fs.readFileSync(path.join(ROOT, "tests", "fixtures", "crontab.curated"), "utf8");
+const H = "ab".repeat(32); // a well-formed sha256 hex
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 const has = (cmd: string) => spawnSync("sh", ["-c", `command -v ${cmd}`]).status === 0;
 
@@ -86,7 +87,7 @@ describe("the snippet's sh script", () => {
   it("is shellcheck-clean POSIX sh at -S warning (both owners, both payload forms, with and without a base hash)", () => {
     for (const text of [CURATED, TRICKY]) {
       for (const owner of ["zk", "root"] as const) {
-        for (const base of ["ab12", ""]) {
+        for (const base of [H, ""]) {
           const file = path.join(dir, `s-${owner}.sh`);
           fs.writeFileSync(file, installSnippetScript(docFromText(text), "hub", owner, base));
           const r = spawnSync("shellcheck", ["-S", "warning", "--shell=sh", file], { encoding: "utf8" });
@@ -97,7 +98,7 @@ describe("the snippet's sh script", () => {
   });
 
   it("is ONE `sh <<'…'` command, so a paste can never run a line in the operator's shell", () => {
-    const snippet = installSnippet(docFromText(CURATED), "hub", "zk", "ab12");
+    const snippet = installSnippet(docFromText(CURATED), "hub", "zk", H);
     const lines = snippet.split("\n");
     expect(lines[0]).toBe("sh <<'PITASKER_INSTALL_EOF1'");
     expect(lines.at(-2)).toBe("PITASKER_INSTALL_EOF1");
@@ -112,19 +113,19 @@ describe("the snippet's sh script", () => {
     expect(needsEncoding("a\tb\n")).toBe(false);
     expect(needsEncoding("a\r\n")).toBe(true);
     expect(needsEncoding("a\u001b[0m\n")).toBe(true);
-    expect(installSnippet(docFromText(CURATED), "hub", "zk", "ab12")).not.toContain("base64 -d");
-    const tricky = installSnippet(docFromText(TRICKY), "hub", "zk", "ab12");
+    expect(installSnippet(docFromText(CURATED), "hub", "zk", H)).not.toContain("base64 -d");
+    const tricky = installSnippet(docFromText(TRICKY), "hub", "zk", H);
     expect(tricky).toContain("base64 -d >\"$tmp\" <<'PITASKER_CRONTAB_EOF");
     // base64 lines can never equal a delimiter; a readable heredoc dodges
     // the text's own lines for both delimiters
     expect(tricky.split("\n")[0]).toBe("sh <<'PITASKER_INSTALL_EOF1'");
-    const plain = installSnippet(docFromText(TRICKY.replace(/\r/g, "")), "hub", "zk", "ab12");
+    const plain = installSnippet(docFromText(TRICKY.replace(/\r/g, "")), "hub", "zk", H);
     expect(plain.split("\n")[0]).toBe("sh <<'PITASKER_INSTALL_EOF2'");
     expect(plain).toContain("cat >\"$tmp\" <<'PITASKER_CRONTAB_EOF2'");
   });
 
   it("the base64 payload decodes to the exact install text", () => {
-    const script = installSnippetScript(docFromText(TRICKY), "hub", "zk", "ab12");
+    const script = installSnippetScript(docFromText(TRICKY), "hub", "zk", H);
     const m = /base64 -d >"\$tmp" <<'(\w+)'\n([\s\S]*?)\n\1\n/.exec(script);
     expect(m).not.toBeNull();
     const decoded = execFileSync("base64", ["-d"], { input: `${m![2]}\n` });
@@ -132,10 +133,17 @@ describe("the snippet's sh script", () => {
   });
 });
 
-const shells = (["bash", "zsh"] as const).filter((s) => s === "bash" || has("zsh"));
-describe.skipIf(!has("python3"))("pasted into a real interactive shell", () => {
-  for (const shell of shells) {
-    describe(shell, () => {
+// python3 (the pty driver) and bash are REQUIRED: without them these tests
+// fail, never skip (B3 review r2 #3). zsh — the operator's usual shell — runs
+// wherever it is installed; where it is not (CI's ubuntu image), its cases
+// show up as SKIPPED in the report, never silently absent.
+describe("pasted into a real interactive shell", () => {
+  it("has its tools: python3 (pty driver) and bash", () => {
+    expect(has("python3"), "python3 is needed for the pty paste tests").toBe(true);
+    expect(has("bash"), "bash is needed for the pty paste tests").toBe(true);
+  });
+  for (const shell of ["bash", "zsh"] as const) {
+    describe.skipIf(shell === "zsh" && !has("zsh"))(shell, () => {
       for (const [name, text] of [
         ["the curated fixture (heredoc)", CURATED],
         ["CRLF, tabs, !, $, backticks, delimiter-like lines, no final newline (base64)", TRICKY],
@@ -161,6 +169,44 @@ describe.skipIf(!has("python3"))("pasted into a real interactive shell", () => {
         expect(r.out).toContain("Not installed. The backup stays:");
         expect(fs.readFileSync(live, "utf8")).toBe("0 1 * * * old-job\n");
         expect(backups()).toHaveLength(1);
+      });
+
+      it("an empty base (blank build / no snapshot of the node) refuses over a NON-empty crontab (B3 review r2 #1)", () => {
+        fs.writeFileSync(live, "0 1 * * * twenty-lines-of-root-jobs\n");
+        const r = paste(shell, installSnippet(docFromText("0 5 * * * new-job\n"), "hub", "root", ""), "y");
+        expect(r.status, r.out).toBe("1");
+        expect(r.out).toContain("built for a node with no crontab: the live one is not empty");
+        expect(fs.readFileSync(live, "utf8")).toBe("0 1 * * * twenty-lines-of-root-jobs\n");
+        expect(backups()).toHaveLength(0);
+      });
+
+      it("an empty base installs where the node really has no crontab", () => {
+        // no FAKE_CRONTAB_FILE yet: `crontab -l` says "no crontab for …"
+        const doc = docFromText("0 5 * * * new-job\n");
+        const r = paste(shell, installSnippet(doc, "hub", "zk", ""), "y");
+        expect(r.status, r.out).toBe("0");
+        expect(fs.readFileSync(live, "utf8")).toBe("0 5 * * * new-job\n");
+      });
+
+      it("a live crontab that cannot be read refuses (never treated as empty)", () => {
+        fs.writeFileSync(live, "0 1 * * * old-job\n");
+        fs.chmodSync(live, 0o000); // the fake's `cat` fails: an error other than "no crontab"
+        try {
+          const r = paste(shell, installSnippet(docFromText(CURATED), "hub", "zk", ""), "y");
+          expect(r.status, r.out).toBe("1");
+          expect(r.out).toContain("REFUSING to install: the live crontab could not be read:");
+          expect(backups()).toHaveLength(0);
+        } finally {
+          fs.chmodSync(live, 0o644);
+        }
+        expect(fs.readFileSync(live, "utf8")).toBe("0 1 * * * old-job\n");
+      });
+
+      it("a malformed base hash refuses (fails closed)", () => {
+        fs.writeFileSync(live, "");
+        const r = paste(shell, installSnippet(docFromText(CURATED), "hub", "zk", "not-a-hash"), "y");
+        expect(r.status, r.out).toBe("1");
+        expect(fs.readFileSync(live, "utf8")).toBe("");
       });
 
       it("root: reads, backs up and installs through `sudo crontab -u root` (B3 review r1 #3)", () => {
@@ -192,7 +238,7 @@ describe.skipIf(!has("python3"))("pasted into a real interactive shell", () => {
         fs.writeFileSync(live, "0 1 * * * changed-out-of-band\n");
         const r = paste(shell, installSnippet(docFromText(CURATED), "hub", "zk", sha("0 1 * * * old-job\n")), "y");
         expect(r.status, r.out).toBe("1");
-        expect(r.out).toContain("REFUSING to install: the live crontab changed since this was built.");
+        expect(r.out).toContain("REFUSING to install: the live crontab is not the one this was built from.");
         expect(r.out).not.toMatch(/^Install this crontab\?/m);
         expect(fs.readFileSync(live, "utf8")).toBe("0 1 * * * changed-out-of-band\n");
         expect(backups()).toHaveLength(0);

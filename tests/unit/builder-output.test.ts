@@ -10,7 +10,7 @@ import os from "os";
 import path from "path";
 import { describe, expect, it } from "vitest";
 import { newRow, rowKindOf, serialize, type BuilderDoc, type RowKind } from "@/lib/builder";
-import { changesOnly, changesOnlyText, downloadName, fullFileText, headerComment, heredocDelim, installFileText, installSnippet, lockedRows, sha256Hex, withoutHeader } from "@/lib/output";
+import { changesOnly, changesOnlyText, downloadName, EMPTY_SHA256, expectedLiveHash, redactedAdds, fullFileText, headerComment, heredocDelim, installFileText, installSnippet, lockedRows, sha256Hex, withoutHeader } from "@/lib/output";
 
 const CURATED = fs.readFileSync(path.resolve(import.meta.dirname, "..", "fixtures", "crontab.curated"), "utf8");
 const NONEWLINE = fs.readFileSync(path.resolve(import.meta.dirname, "..", "fixtures", "crontab.nonewline"), "utf8");
@@ -104,6 +104,18 @@ describe("install text and hash", () => {
 });
 
 describe("changes only", () => {
+  it("flags a line it would ADD that holds [REDACTED] (a moved locked row) (B3 review r2 #2)", () => {
+    const live = "SHELL=/bin/sh\n0 1 * * * API_KEY=[REDACTED] /home/user/bin/a\n0 2 * * * /home/user/bin/b\n";
+    const moved = "SHELL=/bin/sh\n0 2 * * * /home/user/bin/b\n0 1 * * * API_KEY=[REDACTED] /home/user/bin/a\n";
+    expect(redactedAdds(live, moved)).toEqual(["0 1 * * * API_KEY=[REDACTED] /home/user/bin/a"]);
+    const text = changesOnlyText(live, moved);
+    expect(text).toMatch(/\+ 0 1 \* \* \* API_KEY=\[REDACTED\] \/home\/user\/bin\/a\n {4}! holds \[REDACTED\]: type the real value on the node/);
+    // an edit elsewhere on a locked node adds nothing redacted: no warning
+    const edited = live.replace("0 2 * * *", "0 3 * * *");
+    expect(redactedAdds(live, edited)).toEqual([]);
+    expect(changesOnlyText(live, edited)).not.toContain("! holds");
+  });
+
   it("no changes", () => {
     expect(changesOnly(CURATED, CURATED)).toEqual([]);
     expect(changesOnlyText(CURATED, CURATED)).toBe("No changes.");
@@ -142,12 +154,13 @@ describe("changes only", () => {
 
 describe("install snippet", () => {
   const doc = docFromText(CURATED);
+  const H = "ab".repeat(32); // a well-formed sha256 hex
 
   // the whole pasted block (the script inside it has its own shellcheck test
   // in install-snippet-paste.test.ts: shellcheck treats a heredoc body as data)
   it("the pasted block is shellcheck-clean sh at -S warning (both owners, with and without a base hash)", () => {
     for (const owner of ["zk", "root"] as const) {
-      for (const baseHash of ["abc123def456", ""]) {
+      for (const baseHash of [H, ""]) {
         const snippet = installSnippet(doc, "hub", owner, baseHash);
         const file = path.join(os.tmpdir(), `pitasker-snippet-${owner}-${baseHash ? "h" : "blank"}.sh`);
         fs.writeFileSync(file, snippet);
@@ -163,7 +176,7 @@ describe("install snippet", () => {
   });
 
   it("wraps the exact install text in a heredoc (no extra blank line)", () => {
-    const snippet = installSnippet(doc, "hub", "zk", "abc123");
+    const snippet = installSnippet(doc, "hub", "zk", H);
     const eof = heredocDelim(installFileText(doc));
     const body = snippet.split(`cat >"$tmp" <<'${eof}'\n`)[1]?.split(`\n${eof}\n`)[0];
     expect(body).toBe(installFileText(doc).replace(/\n$/, ""));
@@ -181,32 +194,46 @@ describe("install snippet", () => {
   });
 
   it("installs with crontab <file> as zk; sudo crontab -u root for root", () => {
-    const zk = installSnippet(doc, "hub", "zk", "abc123");
-    expect(zk).toContain('crontab -l 2>/dev/null | sha256sum');
+    const zk = installSnippet(doc, "hub", "zk", H);
+    expect(zk).toContain('if crontab -l >"$live" 2>"$err"; then');
     expect(zk).toContain('crontab "$tmp"');
     expect(zk).not.toContain("sudo");
-    const root = installSnippet(doc, "hub", "root", "abc123");
-    expect(root).toContain("sudo crontab -u root -l");
+    const root = installSnippet(doc, "hub", "root", H);
+    expect(root).toContain('if sudo crontab -u root -l >"$live" 2>"$err"; then');
     expect(root).toContain('sudo crontab -u root "$tmp"');
     expect(root).toContain("sudo crontab -u root -l | sha256sum");
   });
 
-  it("carries the base hash and refuses on a mismatch; a blank warns instead", () => {
-    const snippet = installSnippet(doc, "hub", "zk", "abc123");
-    expect(snippet).toContain("base_hash='abc123'");
-    expect(snippet).toContain("REFUSING to install: the live crontab changed since this was built.");
+  it("always checks the live hash, and fails CLOSED (B3 review r2 #1)", () => {
+    const snippet = installSnippet(doc, "hub", "zk", H);
+    expect(snippet).toContain(`base_hash='${H}'`);
+    expect(snippet).toContain("REFUSING to install: the live crontab is not the one this was built from.");
     expect(snippet).toContain("Reload the node in PiTasker and build again.");
-    expect(snippet).toContain("exit 1");
+    expect(snippet).not.toContain('if [ -n "$base_hash" ]');
+    // an empty base (blank build / no snapshot of the node) expects NO crontab
+    expect(expectedLiveHash("")).toBe(EMPTY_SHA256);
+    expect(EMPTY_SHA256).toBe(createHash("sha256").update("").digest("hex"));
     const blank = installSnippet(doc, "hub", "zk", "");
-    expect(blank).toContain("base_hash=''");
-    expect(blank).toContain("no base hash (built from a blank crontab)");
+    expect(blank).toContain(`base_hash='${EMPTY_SHA256}'`);
+    expect(blank).toContain("built for a node with no crontab");
+    // a malformed base never matches anything: refuse, never "unchecked"
+    for (const bad of ["abc123", "AB".repeat(32), "x", `${H}0`, "'; rm -rf / #"]) {
+      expect(expectedLiveHash(bad)).toBe("invalid-base-hash");
+      expect(installSnippet(doc, "hub", "zk", bad)).toContain("base_hash='invalid-base-hash'");
+    }
   });
 
-  it("backs up before asking, asks y, and prints the new hash", () => {
-    const snippet = installSnippet(doc, "hub", "zk", "abc123");
+  it("an unreadable live crontab refuses; only \"no crontab\" counts as empty", () => {
+    const snippet = installSnippet(doc, "hub", "zk", H);
+    expect(snippet).toContain("elif grep -qi 'no crontab' \"$err\"; then");
+    expect(snippet).toContain("REFUSING to install: the live crontab could not be read:");
+  });
+
+  it("backs up the same live read it checked, asks y, and prints the new hash", () => {
+    const snippet = installSnippet(doc, "hub", "zk", H);
     expect(snippet).toMatch(/backup="\$HOME\/backups\/crontab-\$ts\.bak"/);
-    expect(snippet).toContain('crontab -l >"$backup" 2>/dev/null || :');
-    expect(installSnippet(doc, "hub", "root", "abc123")).toContain('sudo crontab -u root -l 2>/dev/null | cat >"$backup" || :');
+    expect(snippet).toContain('cp "$live" "$backup"');
+    expect(snippet.indexOf('cp "$live" "$backup"')).toBeGreaterThan(snippet.indexOf("REFUSING to install: the live crontab is not"));
     expect(snippet).toContain('diff "$backup" "$tmp" || :');
     expect(snippet).toContain("read -r answer");
     expect(snippet).toContain("Not installed.");
@@ -217,7 +244,7 @@ describe("install snippet", () => {
     const tricky = docFromText(`SHELL=/bin/bash\nPITASKER_CRONTAB_EOF1\n0 0 * * * /bin/true\n`);
     const eof = heredocDelim(installFileText(tricky));
     expect(eof).toBe("PITASKER_CRONTAB_EOF2");
-    const snippet = installSnippet(tricky, "hub", "zk", "abc123");
+    const snippet = installSnippet(tricky, "hub", "zk", "ab".repeat(32));
     // the line is data inside the heredoc, not its end
     expect(snippet).toContain("\nPITASKER_CRONTAB_EOF1\n");
     expect(snippet.split("\n").filter((l) => l === eof)).toHaveLength(1);
