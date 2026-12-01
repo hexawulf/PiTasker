@@ -2,9 +2,9 @@
 // tasks with this in 3.x; the Builder names rows with it). Pure: no node built-ins.
 //
 // The name is the file name of the program the line really runs. It skips:
-//   - leading environment assignments   TZ=Asia/Taipei /home/zk/bin/report.sh
-//   - interpreters, wrappers and their options  nice -n 10 /home/zk/bin/job.sh
-//   - run wrappers up to their "--"     kuma-push-run.sh pa-duckdns -- duck.sh
+//   - leading environment assignments   TZ=Europe/Berlin /home/user/bin/report.sh
+//   - interpreters, wrappers and their options  nice -n 10 /home/user/bin/job.sh
+//   - run wrappers up to their "--"     kuma-push-run.sh duckdns -- duck.sh
 // A line with nothing left after that keeps its first word, as before.
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const INTERPRETERS = new Set(["bash", "sh", "zsh", "dash", "env", "nice", "ionice", "nohup", "timeout", "python", "python3", "node", "perl", "ruby"]);

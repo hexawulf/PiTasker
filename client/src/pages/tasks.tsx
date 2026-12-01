@@ -61,7 +61,10 @@ export default function TasksPage() {
   const [blank, setBlank] = useState(false);
 
   const hosts = fleet.data?.hosts ?? [];
-  const host = hosts.find((h) => h.id === hostId) ?? hosts.find((h) => h.local) ?? null;
+  // no silent fallback: a stale ?host= / localStorage id shows an error, never
+  // the hub's crontab (which would then autosave to the wrong node's draft)
+  const host = (hostId === HUB_ID ? hosts.find((h) => h.local) : hosts.find((h) => h.id === hostId)) ?? null;
+  const unknownHost = !!fleet.data && !host;
 
   const setTarget = (id: string, own: Owner) => {
     storeHost(id);
@@ -119,28 +122,32 @@ export default function TasksPage() {
 
   // ─── draft autosave (debounced) ───────────────────────────────────────────
   const saveDraft = useMutation({
-    mutationFn: (d: BuilderDoc) => api<DraftResponse>("PUT", `/api/drafts/${hostId}/${owner}`, { baseHash: source?.hash ?? "", doc: { lines: d.rows.map((r) => ({ kind: r.kind, text: r.text })), trailingNewline: d.trailingNewline } }),
+    mutationFn: (d: BuilderDoc) => api<DraftResponse>("PUT", `/api/drafts/${hostId}/${owner}`, { baseHash: blank ? "" : source?.hash ?? "", doc: { lines: d.rows.map((r) => ({ kind: r.kind, text: r.text })), trailingNewline: d.trailingNewline } }),
   });
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const serialized = useMemo(() => (doc ? serialize(doc) : ""), [doc]);
   const pristine = doc && liveDoc ? serialized === liveText : blank ? rows.length === 0 : true;
   useEffect(() => {
-    if (!doc || state?.key !== key) return;
+    if (!doc || state?.key !== key || unknownHost) return;
     if (pristine && !draft.data) return; // nothing to save yet
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => saveDraft.mutate(doc), 800);
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
-  }, [serialized, pristine, doc, state, key, draft.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [serialized, pristine, doc, state, key, unknownHost, draft.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const discardDraft = async () => {
-    try {
-      await api("DELETE", `/api/drafts/${hostId}/${owner}`);
-    } catch {
-      /* already gone */
+    if (!blank) {
+      // the explicit "Discard draft" button: the saved draft goes away
+      try {
+        await api("DELETE", `/api/drafts/${hostId}/${owner}`);
+      } catch {
+        /* already gone */
+      }
+      qc.setQueryData(["/api/drafts", hostId, owner], null);
     }
-    qc.setQueryData(["/api/drafts", hostId, owner], null);
+    // leaving a blank draft never deletes anything: back to the live file
     setBlank(false);
     resetDoc();
   };
@@ -177,15 +184,32 @@ export default function TasksPage() {
   const deleteRow = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
 
   const addRow = (kind: RowKind) => {
-    const text = kind === "job" ? "# name: new job\n0 0 * * * /bin/true" : kind === "env" ? "MAILTO=\"\"" : kind === "comment" ? "# a comment" : "";
+    if (kind === "job") {
+      // one row = one line: the job and its # name: comment are separate rows
+      setRows((rs) => [...rs, newRow("comment", nameComment("new job")), newRow("job", "0 0 * * * /bin/true")]);
+      return;
+    }
+    const text = kind === "env" ? "MAILTO=\"\"" : kind === "comment" ? "# a comment" : "";
     setRows((rs) => [...rs, newRow(kind, text)]);
   };
 
   const copyToNode = async (i: number, targetHost: string, targetOwner: Owner) => {
-    const d = rowsFromDraft([], true);
-    d.rows = [newRow(rows[i].kind, rows[i].text)];
+    const row = rows[i];
+    // append, never replace: an existing draft keeps its rows and base hash,
+    // and a fresh draft starts from the target's live crontab
+    let baseHash: string;
+    let lines: { kind: RowKind; text: string }[] = [];
+    const existing = await api<DraftResponse | null>("GET", `/api/drafts/${targetHost}/${targetOwner}`).catch(() => null);
+    if (existing?.doc) {
+      lines = existing.doc.lines;
+      baseHash = existing.baseHash;
+    } else {
+      const tHost = hosts.find((h) => h.id === targetHost);
+      const tSource = tHost?.snapshot?.sources.find((src): src is CrontabSource => src.kind === "crontab" && src.owner === targetOwner);
+      baseHash = tSource?.hash ?? "";
+    }
     try {
-      await api("PUT", `/api/drafts/${targetHost}/${targetOwner}`, { baseHash: "", doc: { lines: d.rows.map((r) => ({ kind: r.kind, text: r.text })), trailingNewline: true } });
+      await api("PUT", `/api/drafts/${targetHost}/${targetOwner}`, { baseHash, doc: { lines: [...lines, { kind: row.kind, text: row.text }], trailingNewline: true } });
       toast({ title: `Copied to the draft of ${targetHost}/${targetOwner}` });
     } catch {
       toast({ title: "Could not copy", description: "Saving the draft on the hub failed. Try again." });
@@ -207,22 +231,40 @@ export default function TasksPage() {
   const setSchedule = (r: BuilderRow, expr: string) => {
     const parts = parseJobLine(r.text);
     if (!parts) return;
-    patchRow(r.id, jobLine({ ...parts, schedule: parts.prefix ? `#${expr.replace(/^#/, "")}` : expr }));
+    // the disabled marker is parts.prefix; jobLine writes it back, so the
+    // schedule itself never gains a second "#"
+    patchRow(r.id, jobLine({ ...parts, schedule: expr }));
   };
   const setCommand = (r: BuilderRow, command: string) => {
     const parts = parseJobLine(r.text);
     if (!parts) return;
     patchRow(r.id, jobLine({ ...parts, command }));
   };
+  // A disabled line's prefix carries information ("# ", "#0 4 …", or a whole
+  // "# DISABLED <date> (reason):" marker). Remember it, so disabling again
+  // writes the original marker back instead of a bare "# ".
+  const lastPrefix = useRef(new Map<number, string>());
   const toggleEnabled = (r: BuilderRow) => {
     const parts = parseJobLine(r.text);
     if (!parts) return;
-    if (parts.prefix) patchRow(r.id, jobLine({ ...parts, prefix: "" }));
-    else patchRow(r.id, `# ${jobLine({ ...parts, prefix: "" })}`);
+    if (parts.prefix) {
+      lastPrefix.current.set(r.id, parts.prefix);
+      patchRow(r.id, jobLine({ ...parts, prefix: "" }));
+    } else {
+      patchRow(r.id, `${lastPrefix.current.get(r.id) ?? "# "}${jobLine({ ...parts, prefix: "" })}`);
+    }
   };
 
   if (fleet.isLoading) return <p className="p-4 text-sm text-pi-text-muted">Loading the fleet…</p>;
   if (fleet.isError) return <p className="p-4 text-sm text-pi-error">The fleet did not answer. Try a refresh.</p>;
+  if (unknownHost)
+    return (
+      <section data-testid="builder">
+        <p className="rounded-xl border border-pi-warning bg-pi-card p-4 text-sm text-pi-warning" data-testid="unknown-host">
+          This node is not in the fleet (anymore). Pick one on the Fleet tab, or remove the ?host= parameter from the URL. Nothing was loaded or saved.
+        </p>
+      </section>
+    );
   if (!draftSettled) return <p className="p-4 text-sm text-pi-text-muted" data-testid="builder-loading">Loading the saved draft…</p>;
 
   return (

@@ -124,14 +124,18 @@ export type CommandToggles = {
   timeoutSec: number | null;
 };
 
-const REDIRECT_RE = /\s*>>?\s*(\S+)\s*2>&1\s*$/;
-const FLOCK_RE = /^flock\s+-n\s+(\S+)\s+/;
-const KUMA_RE = /^kuma-push-run\.sh\s+(\S+)\s+--\s+/;
-const NICE_RE = /^nice(?:\s+-n\s+\d+)?\s+/;
-const IONICE_RE = /^ionice(?:\s+-c\d+)?(?:\s+-n\d+)?\s+/;
-const TIMEOUT_RE = /^timeout\s+(\d+[smh]?)\s+/;
+// Canonical forms — exactly what applyToggles writes, nothing else. A wrapper
+// the builder did not write itself (nice -n 19, timeout 2h, > file, …) is NOT
+// recognised: it stays in the base command, untouched, so a composer edit can
+// never silently rewrite a part the user did not change.
+const REDIRECT_RE = /\s*>> (\S+) 2>&1$/;
+const FLOCK_RE = /^flock -n (\S+) /;
+const KUMA_RE = /^kuma-push-run\.sh (\S+) -- /;
+const NICE_RE = /^nice -n 10 /;
+const IONICE_RE = /^ionice -c2 /;
+const TIMEOUT_RE = /^timeout (\d+) /;
 
-/** Read the toggles out of a command (best effort; unknown text stays put). */
+/** Read the toggles out of a command (only the forms applyToggles writes; anything else stays put). */
 export function readToggles(command: string): { toggles: CommandToggles; base: string } {
   let rest = command;
   const t: CommandToggles = { logFile: null, flock: null, kumaSlug: null, nice: false, ionice: false, timeoutSec: null };
@@ -177,7 +181,7 @@ export function applyToggles(base: string, t: CommandToggles): string {
   if (t.ionice) out = `ionice -c2 ${out}`;
   if (t.timeoutSec !== null) out = `timeout ${t.timeoutSec} ${out}`;
   if (t.logFile) out = `${out} >> ${t.logFile} 2>&1`;
-  return out.replace(/\s+/g, " ").trim();
+  return out.trim();
 }
 
 /** The default log file for a job name (~/logs/<slug>.log). */

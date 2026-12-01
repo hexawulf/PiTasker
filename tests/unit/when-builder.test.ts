@@ -54,6 +54,14 @@ describe("readWhen (the simplest mode that is byte-exact)", () => {
     ["00 07 * * *", "advanced"], // leading zeros stay as written
     ["1,2,3,4,5 * * * *", "advanced"], // a mode would normalise this
     ["1-2 * * * *", "advanced"], // ditto (pairs stay lists)
+    ["00 * * * *", "advanced"], // hourly writes "0", not "00"
+    ["05 * * * *", "advanced"], // ditto
+    ["0-59/15 * * * *", "advanced"], // interval start 0 writes "*/15"
+    ["07-59/15 * * * *", "advanced"], // "07" builds back as "7"
+    ["00 */6 * * *", "advanced"], // the hour interval's minute would normalise
+    ["0 */6 * * *", "interval"], // …and this one rebuilds exactly
+    ["15 3 * * 0", "weekly"], // Sunday as 0
+    ["15 3 * * 7", "advanced"], // Sunday as 7 parses to 0, so a mode would normalise it
     ["0 3 * * 1-5 sun-mixed", "advanced"], // invalid → advanced with the error
   ] as [string, string][])("%s → %s", (expr, mode) => {
     expect(readWhen(expr).mode).toBe(mode);

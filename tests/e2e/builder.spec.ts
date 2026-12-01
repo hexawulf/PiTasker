@@ -33,8 +33,8 @@ test("edit a schedule in the When builder, see the diff; revert and it is identi
   const job15 = page.locator('[data-testid="job-row"]', { hasText: "15 7 * * *" }).first();
   await expect(job15.getByTestId("when-preview")).toContainText("15 7 * * *");
   // the diff shows the one changed line
-  await expect(page.getByTestId("diff")).toContainText("added: 15 7 * * * /home/zk/bin/pg-backup");
-  await expect(page.getByTestId("diff")).toContainText("removed: 4 7 * * * /home/zk/bin/pg-backup");
+  await expect(page.getByTestId("diff")).toContainText("added: 15 7 * * *");
+  await expect(page.getByTestId("diff")).toContainText("removed: 4 7 * * *");
   await expect(page.getByTestId("diff-identical")).toHaveCount(0);
 
   // revert: byte-identical again (the B2 done-when)
@@ -60,6 +60,42 @@ test("draft autosaves and survives a reload; discarding goes back to the live fi
   await expect(page.getByTestId("diff-identical")).toBeVisible();
   const job3 = page.locator('[data-testid="job-row"]', { hasText: "4 7 * * *" }).first();
   await expect(job3.getByTestId("when-builder")).toContainText("4 7 * * *");
+});
+
+test("a disabled job edits without corrupting its line; the toggle restores the marker", async ({ page }) => {
+  // "#0 4 * * 0 <script>" in the fixture: disabled, no space after the #
+  const job = page.locator('[data-testid="job-row"]', { hasText: "0 4 * * 0" }).first();
+  await expect(job).toBeVisible();
+  // edit the schedule while disabled: the line keeps its single "#" and parses
+  // (the weekly chip is already active: clicking it is a no-op, not a rewrite)
+  await job.locator('[data-mode="weekly"]').click();
+  await job.getByLabel("Hour").first().fill("5");
+  const job5 = page.locator('[data-testid="job-row"]', { hasText: "0 5 * * 0" }).first();
+  await expect(job5.getByTestId("when-preview")).toContainText("0 5 * * 0");
+  await expect(page.getByTestId("diff")).toContainText("added: #0 5 * * 0");
+  // and back: byte-identical again
+  await job5.getByLabel("Hour").first().fill("4");
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+
+  // enable (check), then disable again: the original "#" marker (no space) comes back
+  const job4 = page.locator('[data-testid="job-row"]', { hasText: "0 4 * * 0" }).first();
+  await job4.getByLabel("Enabled").check();
+  await expect(page.getByTestId("diff")).toContainText("added: 0 4 * * 0");
+  await expect(page.getByTestId("diff")).toContainText("removed: #0 4 * * 0");
+  await job4.getByLabel("Enabled").uncheck();
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+});
+
+test("adding a job gives an editable card (one row = one line)", async ({ page }) => {
+  await page.getByTestId("add-job").click();
+  const job = page.locator('[data-testid="job-row"]', { hasText: "0 0 * * *" }).first();
+  await expect(job).toBeVisible();
+  await expect(job.getByTestId("when-preview")).toContainText("0 0 * * *");
+  await job.getByLabel("Minute").first().fill("30");
+  await expect(job.getByTestId("when-preview")).toContainText("30 0 * * *");
+  // the new job is two rows: its # name: comment and the line itself
+  await expect(page.getByTestId("diff")).toContainText("added: # name: new job");
+  await expect(page.getByTestId("diff")).toContainText("added: 30 0 * * * /bin/true");
 });
 
 test("a new blank crontab starts empty; the live file stays untouched", async ({ page }) => {

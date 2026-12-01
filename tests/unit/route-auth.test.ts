@@ -75,7 +75,7 @@ afterAll(() => server?.close());
 
 describe("every /api route requires a login", () => {
   it("finds the routes", () => {
-    expect(routes.length).toBeGreaterThanOrEqual(19);
+    expect(routes.length).toBeGreaterThanOrEqual(22);
     for (const r of ["GET /api/tasks", "GET /api/crontab/", "GET /api/pitasker-logs/file", "GET /api/fleet", "GET /api/fleet/:host"]) {
       expect(routes).toContain(r);
     }

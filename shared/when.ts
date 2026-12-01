@@ -125,12 +125,21 @@ export function readWhen(expr: string): When {
   const restStar = [hr, dom, mon, dow].every(isStar);
   const dayStar = [dom, mon, dow].every(isStar);
 
-  // hourly: m * * * *
+  // hourly: m * * * *  — every mode must rebuild the string byte for byte,
+  // so "00 * * * *" and "0-59/15 * * * *" (start 0 writes */15) open in Advanced.
   if (restStar) {
     const m = single(mi);
-    if (m !== null) return { mode: "hourly", minute: m, expr: `${m} * * * *` };
+    if (m !== null) {
+      const s = { mode: "hourly", minute: m } as const;
+      const e2 = buildWhen(s);
+      if (e2 === expr) return { ...s, expr: e2 };
+    }
     const step = stepField(mi, 59);
-    if (step) return { mode: "interval", unit: "minutes", every: step.every, start: step.start, minute: 0, expr: buildWhen({ mode: "interval", unit: "minutes", every: step.every, start: step.start, minute: 0 })! };
+    if (step) {
+      const s = { mode: "interval", unit: "minutes", every: step.every, start: step.start, minute: 0 } as const;
+      const e2 = buildWhen(s);
+      if (e2 === expr) return { ...s, expr: e2 };
+    }
   }
   // interval hours: m h-step * * *  (m single)
   if (dayStar && isStar(dom) && isStar(mon) && isStar(dow)) {
@@ -138,7 +147,8 @@ export function readWhen(expr: string): When {
     const step = stepField(hr, 23);
     if (m !== null && step) {
       const s = { mode: "interval", unit: "hours", every: step.every, start: step.start, minute: m } as const;
-      return { ...s, expr: buildWhen(s)! };
+      const e2 = buildWhen(s);
+      if (e2 === expr) return { ...s, expr: e2 };
     }
   }
   // daily: m h,h2 * * *

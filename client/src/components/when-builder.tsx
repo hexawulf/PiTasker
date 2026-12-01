@@ -75,6 +75,7 @@ export function WhenBuilder({
   const active: WhenMode = mode === "advanced" ? "advanced" : parsed.mode;
 
   const switchMode = (m: WhenMode) => {
+    if (m === active) return; // clicking the active chip never rewrites anything
     setMode(m);
     const built = buildWhen(modeDefault(m, usedMinutes));
     if (built) onChange(built);
@@ -204,15 +205,22 @@ export function WhenBuilder({
           <p className="flex flex-wrap items-center gap-1.5 text-sm">
             On
             {DAYS.map((d, i) => {
-              const day = i + 1;
-              const on = parsed.days.includes(day);
+              const day = i === 6 ? 0 : i + 1; // cron writes Sunday as 0 (7 is accepted too)
+              const on = parsed.days.includes(day) || (day === 0 && parsed.days.includes(7));
               return (
                 <button
                   key={d}
                   type="button"
                   aria-pressed={on}
                   className={cn("rounded-full border px-2 py-1 text-xs", on ? "border-pi-accent bg-pi-accent text-pi-on-accent" : "border-pi-border hover:bg-pi-card-hover")}
-                  onClick={() => emit({ ...parsed, days: on ? parsed.days.filter((x) => x !== day) : [...parsed.days, day] })}
+                  onClick={() =>
+                    emit({
+                      ...parsed,
+                      days: on
+                        ? parsed.days.filter((x) => x !== day && !(day === 0 && x === 7))
+                        : [...parsed.days, day],
+                    })
+                  }
                 >
                   {d}
                 </button>

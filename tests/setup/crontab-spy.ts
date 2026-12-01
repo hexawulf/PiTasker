@@ -35,7 +35,9 @@ function checkArgs(call: string, file: unknown, argv: unknown): void {
 function checkShellCommand(call: string, command: unknown): void {
   if (typeof command !== "string") return;
   // EVERY crontab occurrence in the string, not just the first.
-  for (const m of command.matchAll(/\bcrontab\b((?:\s+\S+)*?)(?=\s*(?:\bcrontab\b|[;&|<>\s]|$))/g)) {
+  // greedy up to the next operator / crontab / end: the args ARE captured
+  // (a lazy group with \s in the lookahead stopped at zero args, so the check never saw them)
+  for (const m of command.matchAll(/\bcrontab\b((?:\s+\S+)*)(?=\s*(?:\bcrontab\b|[;&|<>]|$))/g)) {
     const args = m[1].trim().split(/\s+/).filter(Boolean);
     if (args.length !== ALLOWED.length || args.some((a, i) => a !== ALLOWED[i])) deny(call, args);
   }

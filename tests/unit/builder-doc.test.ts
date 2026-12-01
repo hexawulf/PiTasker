@@ -130,6 +130,22 @@ describe("command composer toggles", () => {
       .toBe("timeout 60 nice -n 10 /home/user/bin/job >> ~/logs/nightly-backup.log 2>&1");
   });
 
+  it("a wrapper the builder did not write is not recognised (no silent rewrite)", () => {
+    // anything that is not the exact form applyToggles writes stays in the base
+    for (const cmd of [
+      "timeout 2h /home/user/bin/job", // a unit would become bare seconds
+      "nice -n 19 /home/user/bin/job", // a custom priority would become 10
+      "ionice -c3 /home/user/bin/job", // ditto
+      "/home/user/bin/job > /tmp/j.log 2>&1", // a single > is a truncate, not >>
+    ]) {
+      expect(readToggles(cmd)).toEqual({ toggles: { logFile: null, flock: null, kumaSlug: null, nice: false, ionice: false, timeoutSec: null }, base: cmd });
+    }
+  });
+
+  it("spacing inside the base command survives a composer edit", () => {
+    expect(applyToggles('echo "a  b"', { logFile: null, flock: null, kumaSlug: null, nice: false, ionice: false, timeoutSec: null })).toBe('echo "a  b"');
+  });
+
   it("a redacted value stays locked", () => {
     const doc = rowsFromLines([{ kind: "comment", text: "# DB_PASSWORD=[REDACTED]" }], true);
     expect(doc.rows[0].locked).toBe(true);

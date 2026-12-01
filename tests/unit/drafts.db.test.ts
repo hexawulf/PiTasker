@@ -8,7 +8,8 @@ const CURATED_HASH = createHash("sha256").update("x\n").digest("hex");
 
 const doc = {
   lines: [
-    { kind: "job" as const, text: "# name: rot\n5 4 * * * /usr/bin/rot.sh" },
+    { kind: "comment" as const, text: "# name: rot" },
+    { kind: "job" as const, text: "5 4 * * * /usr/bin/rot.sh" },
     { kind: "comment" as const, text: "# keep" },
     { kind: "blank" as const, text: "" },
   ],
@@ -50,7 +51,7 @@ describe.skipIf(!hasPg)("drafts routes", () => {
     await c.req("PUT", "/api/drafts/local/root", { baseHash: CURATED_HASH, doc });
     expect((await c.req("GET", "/api/drafts/local/zk")).body.baseHash).toBe("");
     expect((await c.req("GET", "/api/drafts/local/root")).body.baseHash).toBe(CURATED_HASH);
-    expect((await c.req("GET", "/api/drafts/piapps/zk")).status).toBe(404);
+    expect((await c.req("GET", "/api/drafts/other-node/zk")).status).toBe(404);
   });
 
   it("PUT validates the target, the baseHash and the doc", async () => {
@@ -61,6 +62,8 @@ describe.skipIf(!hasPg)("drafts routes", () => {
     expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: { lines: [], trailingNewline: "yes" } })).status).toBe(400);
     expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc, extra: 1 })).status).toBe(400);
     expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: { lines: [{ kind: "job", text: "" }], trailingNewline: true } })).status).toBe(400);
+    // one row is one line: an embedded newline would break "replace line n" output
+    expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: { lines: [{ kind: "job", text: "0 0 * * * x\nSHELL=x" }], trailingNewline: true } })).status).toBe(400);
   });
 
   it("DELETE throws the draft away", async () => {
