@@ -1,12 +1,11 @@
-// A readable task name for an imported crontab line.
+// A readable task name for a crontab line (4.0: shared — the server named imported
+// tasks with this in 3.x; the Builder names rows with it). Pure: no node built-ins.
 //
 // The name is the file name of the program the line really runs. It skips:
 //   - leading environment assignments   TZ=Asia/Taipei /home/zk/bin/report.sh
 //   - interpreters, wrappers and their options  nice -n 10 /home/zk/bin/job.sh
 //   - run wrappers up to their "--"     kuma-push-run.sh pa-duckdns -- duck.sh
 // A line with nothing left after that keeps its first word, as before.
-import path from "path";
-
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const INTERPRETERS = new Set(["bash", "sh", "zsh", "dash", "env", "nice", "ionice", "nohup", "timeout", "python", "python3", "node", "perl", "ruby"]);
 // Options of those programs that take the next word as their value (nice -n 10).
@@ -21,6 +20,12 @@ const LEADING_OPERAND = new Set(["timeout"]);
 const WRAPPERS_WITH_SEPARATOR = new Set(["kuma-push-run.sh"]);
 const REDIRECT = /^(\d?>>?|<|\||&&|;|2>&1)/;
 
+/** path.basename for the browser too (no node:path import). */
+const basename = (p: string) => {
+  const i = p.replaceAll("\\", "/").lastIndexOf("/");
+  return i === -1 ? p : p.slice(i + 1);
+};
+
 function programToken(command: string): string | undefined {
   const tokens = command.trim().split(/\s+/).filter(Boolean);
   let i = 0;
@@ -29,7 +34,7 @@ function programToken(command: string): string | undefined {
   while (i < tokens.length) {
     const tok = tokens[i];
     if (REDIRECT.test(tok)) return undefined;
-    const base = path.basename(tok);
+    const base = basename(tok);
     if (ENV_ASSIGNMENT.test(tok)) {
       i++;
     } else if (tok.startsWith("-")) {
@@ -57,6 +62,6 @@ function programToken(command: string): string | undefined {
 export function nameForJob(job: { name?: string | null; command: string; schedule: string }): string {
   if (job.name) return job.name.slice(0, 100);
   const first = programToken(job.command) ?? job.command.trim().split(/\s+/)[0] ?? "job";
-  const base = path.basename(first).replace(/[^\w.@-]+/g, "") || "job";
+  const base = basename(first).replace(/[^\w.@-]+/g, "") || "job";
   return `${base}${job.schedule === "@reboot" ? " (boot)" : ""}`.slice(0, 100);
 }

@@ -48,7 +48,7 @@ test("theme toggle switches and persists", async ({ page }) => {
 
 test("keyboard shortcuts: ? help, g f / g t / g l", async ({ page }) => {
   await page.goto("/tasks"); // the Fleet search box would swallow single keys
-  await expect(page.getByTestId("tasks-placeholder")).toBeVisible(); // the SPA must be mounted first
+  await expect(page.getByTestId("builder")).toBeVisible(); // the SPA must be mounted first
   await page.keyboard.press("?");
   await expect(page.getByTestId("shortcuts-help")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -96,9 +96,9 @@ test.describe("mobile (390 px)", () => {
       await expectNoHorizontalScroll(page);
     });
   }
-  test("the Tasks placeholder fits", async ({ page }) => {
+  test("the Builder fits on mobile", async ({ page }) => {
     await page.goto("/tasks");
-    await expect(page.getByTestId("tasks-placeholder")).toBeVisible();
+    await expect(page.getByTestId("builder")).toBeVisible();
     await expectNoHorizontalScroll(page);
   });
 });

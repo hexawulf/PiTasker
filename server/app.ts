@@ -14,6 +14,7 @@ import { installCsp, installSecurityHeaders } from "./security";
 import { sameOrigin } from "./middleware/sameOrigin";
 import authRoutes from "./routes/auth";
 import crontabRoutes from "./routes/crontab";
+import draftRoutes from "./routes/drafts";
 import { fleetRoutes } from "./routes/fleet";
 import type { FleetHub } from "./fleet/hub";
 import logsRoutes from "./routes/pitasker-logs";
@@ -68,6 +69,7 @@ export function createApp(opts: AppOptions = {}): Express {
   app.use("/api/crontab", crontabRoutes);
   app.use(opts.fleetHub ? fleetRoutes(() => opts.fleetHub!) : fleetRoutes());
   app.use("/api/pitasker-logs", logsRoutes);
+  app.use("/api/drafts", draftRoutes);
   app.use("/api", (_req, res) => res.status(404).json({ message: "Not found" }));
 
   if (opts.staticDir) {

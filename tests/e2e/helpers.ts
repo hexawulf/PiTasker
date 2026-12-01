@@ -22,7 +22,7 @@ export async function resetState(crontab: string = CURATED) {
   const c = new pg.Client({ connectionString: dbUrl() });
   await c.connect();
   try {
-    await c.query("TRUNCATE task_runs, tasks RESTART IDENTITY CASCADE");
+    await c.query("TRUNCATE task_runs, tasks, drafts RESTART IDENTITY CASCADE");
   } finally {
     await c.end();
   }

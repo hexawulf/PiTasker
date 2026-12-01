@@ -1,0 +1,92 @@
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { createHash } from "crypto";
+import { storage } from "../../server/storage";
+import { hasPg } from "../setup/pg";
+import { resetDb, setCrontab, startApp, type Client } from "./helpers/app";
+
+const CURATED_HASH = createHash("sha256").update("x\n").digest("hex");
+
+const doc = {
+  lines: [
+    { kind: "job" as const, text: "# name: rot\n5 4 * * * /usr/bin/rot.sh" },
+    { kind: "comment" as const, text: "# keep" },
+    { kind: "blank" as const, text: "" },
+  ],
+  trailingNewline: true,
+};
+
+let c: Client;
+beforeEach(async () => {
+  c?.close();
+  await resetDb();
+  setCrontab("x\n");
+  c = await startApp();
+});
+afterAll(() => {
+  c?.close();
+});
+
+// The Builder's server side (4.0): one draft per node × owner, validated, auth-only.
+describe.skipIf(!hasPg)("drafts routes", () => {
+  it("GET before any PUT is a 404", async () => {
+    expect((await c.req("GET", "/api/drafts/local/zk")).status).toBe(404);
+  });
+
+  it("PUT saves, GET returns, PUT again replaces (upsert)", async () => {
+    expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: CURATED_HASH, doc })).status).toBe(200);
+    const got = await c.req("GET", "/api/drafts/local/zk");
+    expect(got.status).toBe(200);
+    expect(got.body).toMatchObject({ node: "local", owner: "zk", baseHash: CURATED_HASH, doc });
+
+    const doc2 = { lines: [{ kind: "job" as const, text: "5 4 * * * /usr/bin/rot.sh" }], trailingNewline: false };
+    await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: doc2 });
+    const again = await c.req("GET", "/api/drafts/local/zk");
+    expect(again.body.doc).toEqual(doc2);
+    expect(again.body.baseHash).toBe("");
+  });
+
+  it("drafts are per node and owner", async () => {
+    await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc });
+    await c.req("PUT", "/api/drafts/local/root", { baseHash: CURATED_HASH, doc });
+    expect((await c.req("GET", "/api/drafts/local/zk")).body.baseHash).toBe("");
+    expect((await c.req("GET", "/api/drafts/local/root")).body.baseHash).toBe(CURATED_HASH);
+    expect((await c.req("GET", "/api/drafts/piapps/zk")).status).toBe(404);
+  });
+
+  it("PUT validates the target, the baseHash and the doc", async () => {
+    for (const p of ["/api/drafts/local/nobody", "/api/drafts/../zk", "/api/drafts/Local/zk"]) {
+      expect((await c.req("PUT", p, { baseHash: "", doc })).status).toBe(404);
+    }
+    expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "nothex", doc })).status).toBe(400);
+    expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: { lines: [], trailingNewline: "yes" } })).status).toBe(400);
+    expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc, extra: 1 })).status).toBe(400);
+    expect((await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: { lines: [{ kind: "job", text: "" }], trailingNewline: true } })).status).toBe(400);
+  });
+
+  it("DELETE throws the draft away", async () => {
+    await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc });
+    expect((await c.req("DELETE", "/api/drafts/local/zk")).status).toBe(200);
+    expect((await c.req("GET", "/api/drafts/local/zk")).status).toBe(404);
+    expect((await c.req("DELETE", "/api/drafts/local/zk")).status).toBe(404);
+  });
+
+  it("an unauthenticated caller gets nothing", async () => {
+    const anon = await startApp({ login: false });
+    expect((await anon.req("GET", "/api/drafts/local/zk")).status).toBe(401);
+    expect((await anon.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc })).status).toBe(401);
+    expect((await anon.req("DELETE", "/api/drafts/local/zk")).status).toBe(401);
+    anon.close();
+  });
+
+  it("storage layer: getDraft/saveDraft/deleteDraft round trip", async () => {
+    expect(await storage.getDraft("local", "zk")).toBeUndefined();
+    await storage.saveDraft("local", "zk", CURATED_HASH, doc);
+    const row = await storage.getDraft("local", "zk");
+    expect(row).toMatchObject({ node: "local", owner: "zk", baseHash: CURATED_HASH, doc });
+    await storage.saveDraft("local", "zk", "", doc);
+    expect((await storage.getDraft("local", "zk"))!.baseHash).toBe("");
+    expect(await storage.deleteDraft("local", "zk")).toBe(true);
+    expect(await storage.deleteDraft("local", "zk")).toBe(false);
+    expect(await storage.getDraft("local", "zk")).toBeUndefined();
+  });
+});

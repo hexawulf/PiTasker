@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { useLocation, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronDown, RefreshCw, Search } from "lucide-react";
-import type { FleetHost, FleetResponse, HintKind } from "@shared/fleet";
+import { AlertTriangle, ChevronDown, PenLine, RefreshCw, Search } from "lucide-react";
+import type { CrontabSource, FleetHost, FleetResponse, HintKind } from "@shared/fleet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,7 +10,7 @@ import { useHostTimeZone } from "@/hooks/use-meta";
 import { useShortcutAction } from "@/shortcuts/use-shortcuts";
 import { api } from "@/lib/api";
 import { applyFilters, buildRows, filtersToSearch, FLEET_KEY, HINT_LABEL, parseFilters, UP, type Filters, type Row } from "@/lib/fleet";
-import { storeHost } from "@/lib/selected-host";
+import { storeHost, tasksHref } from "@/lib/selected-host";
 import { formatDateTime, formatRunTime, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -206,6 +206,7 @@ export function HostSection({ host, rows, hubTz, filtered }: { host: FleetHost; 
   }, [rows]);
   const errors = host.snapshot?.errors ?? [];
   const root = host.snapshot?.sources.find((s) => s.kind === "crontab" && s.owner === "root");
+  const crontabOwners = (host.snapshot?.sources ?? []).filter((s): s is CrontabSource => s.kind === "crontab").map((s) => s.owner);
   const down = !UP.has(host.status);
   if (filtered && rows.length === 0) return null;
   return (
@@ -217,6 +218,16 @@ export function HostSection({ host, rows, hubTz, filtered }: { host: FleetHost; 
           <span className="text-sm text-pi-text-muted">
             {rows.length} job{rows.length === 1 ? "" : "s"} · {host.tz ?? ""}
           </span>
+          {crontabOwners.map((o) => (
+            <Link
+              key={o}
+              href={o === "root" ? `${tasksHref(host.id)}${host.id === "local" ? "?" : "&"}owner=root` : tasksHref(host.id)}
+              className={cn(pill, "border border-pi-border text-pi-text hover:border-pi-accent-text")}
+              data-testid="edit-in-builder"
+            >
+              <PenLine className="h-3 w-3" aria-hidden /> {o} crontab → Builder
+            </Link>
+          ))}
           {down && (
             <span className={cn(pill, "border border-pi-error text-pi-error")}>
               {STATUS[host.status].label}

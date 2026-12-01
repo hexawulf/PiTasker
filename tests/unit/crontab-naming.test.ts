@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nameForJob } from "../../server/crontab/naming";
+import { nameForJob } from "@shared/name";
 
 const name = (command: string, schedule = "0 * * * *", jobName?: string) => nameForJob({ command, schedule, name: jobName });
 

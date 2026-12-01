@@ -1,16 +1,19 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 import {
+  drafts,
   RUNS_KEEP,
   taskRuns,
   tasks,
   users,
   type InsertTask,
+  type Draft,
   type InsertUser,
   type Task,
   type TaskRun,
   type UpdateTask,
   type User,
 } from "@shared/schema";
+import { and, eq } from "drizzle-orm";
 import { db, pool } from "./db";
 
 export type RunSummary = Pick<TaskRun, "id" | "taskId" | "status" | "startedAt" | "finishedAt" | "durationMs" | "exitCode" | "trigger">;
@@ -130,6 +133,28 @@ export class DatabaseStorage {
   async pruneRuns(taskId: number, keep = RUNS_KEEP): Promise<void> {
     const keepIds = db.select({ id: taskRuns.id }).from(taskRuns).where(eq(taskRuns.taskId, taskId)).orderBy(desc(taskRuns.startedAt), desc(taskRuns.id)).limit(keep);
     await db.delete(taskRuns).where(and(eq(taskRuns.taskId, taskId), sql`${taskRuns.id} NOT IN (${keepIds})`));
+  }
+
+  // ─── Builder drafts (4.0) ───────────────────────────────────────────────
+
+  async getDraft(node: string, owner: string): Promise<Draft | undefined> {
+    const [row] = await db.select().from(drafts).where(and(eq(drafts.node, node), eq(drafts.owner, owner)));
+    return row;
+  }
+
+  /** Insert or replace the draft of a node × owner (the builder autosaves). */
+  async saveDraft(node: string, owner: string, baseHash: string, doc: unknown): Promise<Draft> {
+    const [row] = await db
+      .insert(drafts)
+      .values({ node, owner, baseHash, doc: doc as object, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: [drafts.node, drafts.owner], set: { baseHash, doc: doc as object, updatedAt: new Date() } })
+      .returning();
+    return row;
+  }
+
+  async deleteDraft(node: string, owner: string): Promise<boolean> {
+    const result = await db.delete(drafts).where(and(eq(drafts.node, node), eq(drafts.owner, owner)));
+    return (result.rowCount ?? 0) > 0;
   }
 
   /**

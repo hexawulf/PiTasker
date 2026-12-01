@@ -103,17 +103,19 @@ test("read-only: no edit/run/delete/toggle controls; secrets never shown; no lin
     for (const secret of ["hcpingtoken123", "supersecret-token-value", "abc123def", "hunter2"]) expect(text).not.toContain(secret);
   }
   await page.getByTestId("view-hosts").click();
-  // 4.0: the "Open in Crontab" link is gone with the Crontab tab. The only links in the
-  // content area are the tab links (Fleet/Tasks/Logs/Settings) — none opens an editor.
+  // 4.0: the "Open in Crontab" link is gone with the Crontab tab. The links in the
+  // content area are the tab links and each host's "→ Builder" links (Tasks deep
+  // links with ?host=/?owner=) — none of them writes anything either.
   const links = page.locator("#main").getByRole("link");
   const hrefs = await links.evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute("href")));
-  expect(hrefs.every((h) => ["#main", "/fleet", "/tasks", "/logs", "/settings"].includes(h ?? ""))).toBe(true);
+  expect(hrefs.every((h) => h === null || h === "#main" || ["/fleet", "/tasks", "/logs", "/settings"].some((t) => h === t || (h.startsWith(`${t}?`) && /^\?\S+$/.test(h.slice(t.length)) && !/[&?]text=/.test(h))))).toBe(true);
+  expect(hrefs.filter((h) => h && h.startsWith("/tasks?")).length).toBeGreaterThan(0); // the Builder deep links
   await expect(page.getByRole("link", { name: "Open in Crontab" })).toHaveCount(0);
 });
 
 test("refresh and the g f shortcut", async ({ page }) => {
   await page.goto("/tasks");
-  await expect(page.getByTestId("tasks-placeholder")).toBeVisible();
+  await expect(page.getByTestId("builder")).toBeVisible();
   await page.keyboard.press("g");
   await page.keyboard.press("f");
   await expect(page).toHaveURL(/\/fleet$/);
@@ -147,11 +149,11 @@ test.describe("mobile (390 px)", () => {
   }
 });
 
-test("Fleet is the home tab: first in the nav, where / goes when signed in", async ({ page }) => {
+test("Tasks is the home tab: first in the nav, where / goes when signed in", async ({ page }) => {
   await page.goto("/");
-  await expect(page).toHaveURL(/\/fleet$/);
+  await expect(page).toHaveURL(/\/tasks$/);
   const tabs = nav(page).getByRole("link");
-  await expect(tabs).toHaveText(["Fleet", "Tasks", "Logs", "Settings"]);
+  await expect(tabs).toHaveText(["Tasks", "Fleet", "Logs", "Settings"]);
   await expect(tabs.first()).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveTitle("PiTasker");
 });
