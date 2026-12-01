@@ -15,6 +15,7 @@ import { ArrowDown, ArrowUp, Copy, Lock, Plus, Trash2 } from "lucide-react";
 import type { CrontabSource, FleetHost, ScriptInfo } from "@shared/fleet";
 import { parseCron } from "@shared/cron";
 import { ApiError, api } from "@/lib/api";
+import { TypingInput } from "@/components/typing-input";
 import {
   editedRowText,
   isLineSchedule,
@@ -69,6 +70,9 @@ export default function TasksPage() {
   const unknownHost = !!fleet.data && !host;
 
   const setTarget = (id: string, own: Owner) => {
+    // a switch leaves "New blank": the other node opens as its draft or live
+    // file, never as an empty blank whose first edit replaces its draft (r6 #4)
+    setBlank(false);
     storeHost(id);
     const p = new URLSearchParams();
     if (id !== HUB_ID) p.set("host", id);
@@ -183,9 +187,12 @@ export default function TasksPage() {
       }
       qc.setQueryData(["/api/drafts", hostId, owner], null);
     } else {
-      // leaving a blank: a blank autosave may have replaced the saved draft on
-      // the hub, so the cached one is stale — refetch before the rows render
-      qc.invalidateQueries({ queryKey: ["/api/drafts", hostId, owner] });
+      // leaving a blank: save its pending edit FIRST, then refetch the draft,
+      // so the page shows what the hub really holds (r6 #5)
+      const p = pending.current;
+      dropPendingSave();
+      if (p) await saveDraft.mutateAsync(p).catch(() => undefined);
+      await qc.invalidateQueries({ queryKey: ["/api/drafts", hostId, owner] });
     }
     setBlank(false);
     resetDoc();
@@ -232,7 +239,10 @@ export default function TasksPage() {
     setRows((rs) => [...rs, newRow(kind, text)]);
   };
 
-  const copyToNode = async (i: number, targetHost: string, targetOwner: Owner) => {
+  // any failure ends in a toast, never an unhandled rejection (r6 #3)
+  const copyToNode = (i: number, targetHost: string, targetOwner: Owner) =>
+    copyToNodeUnsafe(i, targetHost, targetOwner).catch(() => toast({ title: "Could not copy", description: "The target's draft could not be read. Nothing was changed; try again." }));
+  const copyToNodeUnsafe = async (i: number, targetHost: string, targetOwner: Owner) => {
     const row = rows[i];
     if (!blank && targetHost === hostId && targetOwner === owner) {
       // the open document IS that draft: append here, or the next autosave
@@ -587,7 +597,7 @@ function JobCard({
   return (
     <article className="space-y-2 rounded-xl border border-pi-border bg-pi-card p-3" data-testid="job-row">
       <div className="flex flex-wrap items-center gap-2">
-        <Input aria-label="Job name" className="h-9 min-w-0 flex-1 font-medium" value={name} onChange={(e) => onName(index, e.target.value)} placeholder="Job name" />
+        <TypingInput aria-label="Job name" className="h-9 min-w-0 flex-1 font-medium" value={name} onValueChange={(v) => onName(index, v)} placeholder="Job name" />
         <label className="flex items-center gap-1.5 text-xs text-pi-text-muted">
           <input type="checkbox" checked={!disabled} onChange={onToggle} className="h-4 w-4 accent-pi-accent" />
           Enabled

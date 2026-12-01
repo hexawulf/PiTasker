@@ -9,6 +9,7 @@ import { AlertTriangle, Check, FileWarning } from "lucide-react";
 import type { ScriptInfo } from "@shared/fleet";
 import { applyToggles, defaultLogFile, readToggles, type CommandToggles } from "@/lib/builder";
 import { Input } from "@/components/ui/input";
+import { TypingInput } from "@/components/typing-input";
 import { cn } from "@/lib/utils";
 
 const selectCls = "h-9 w-full min-w-0 rounded-md border border-pi-border bg-pi-input px-2 text-sm text-pi-text";
@@ -62,7 +63,7 @@ export function CommandComposer({
             </button>
           )}
           <label className="mb-1 block text-xs text-pi-text-muted">Command</label>
-          <Input aria-label="Command" className="font-mono text-sm" value={base} onChange={(e) => setBase(e.target.value)} placeholder="/home/user/bin/script --arg" spellCheck={false} autoComplete="off" disabled={disabled} />
+          <TypingInput aria-label="Command" className="font-mono text-sm" value={base} onValueChange={(v) => setBase(v)} placeholder="/home/user/bin/script --arg" spellCheck={false} autoComplete="off" disabled={disabled} />
         </div>
       )}
 
@@ -99,11 +100,11 @@ export function CommandComposer({
           </div>
           <div>
             <label className="mb-1 block text-xs text-pi-text-muted">Arguments</label>
-            <Input
+            <TypingInput
               aria-label="Arguments"
               className="font-mono text-sm"
               value={picked ? base.slice(picked.path.length).replace(/^\s+/, "") : base}
-              onChange={(e) => setBase(picked ? `${picked.path} ${e.target.value}`.trimEnd() : e.target.value)}
+              onValueChange={(v) => setBase(picked ? `${picked.path} ${v}`.trimEnd() : v)}
               placeholder="--quiet --date today"
               spellCheck={false}
               autoComplete="off"
@@ -125,11 +126,11 @@ export function CommandComposer({
           log {toggles.logFile !== null ? "on" : "off"}
         </button>
         {toggles.logFile !== null && (
-          <Input
+          <TypingInput
             aria-label="Log file"
             className="h-8 w-52 px-2 font-mono text-xs"
             value={toggles.logFile}
-            onChange={(e) => set({ logFile: e.target.value.trim() || null })}
+            onValueChange={(v) => set({ logFile: v.trim() || null })}
             spellCheck={false}
             autoComplete="off"
           />

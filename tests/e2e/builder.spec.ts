@@ -187,6 +187,21 @@ test("a free-text row takes the kind of its text (B2 r5 #4)", async ({ page }) =
   await expect(page.locator('[data-testid="job-row"]', { hasText: "0 5 * * *" })).toHaveCount(1);
 });
 
+test("typing keeps spaces in arguments and job names, key by key (B2 r6 #1)", async ({ page }) => {
+  const args = diskWatch(page).getByLabel("Arguments");
+  await args.fill("");
+  await args.pressSequentially("--quiet --date today");
+  await expect(args).toHaveValue("--quiet --date today");
+  await expect(page.getByTestId("builder-preview")).toContainText("disk-watch --quiet --date today");
+
+  // pin the card: the locator by name stops matching once the name changes
+  await diskWatch(page).evaluate((el) => el.setAttribute("data-e2e-card", "disk-watch"));
+  const name = page.locator('[data-e2e-card="disk-watch"]').getByLabel("Job name");
+  await name.fill("");
+  await name.pressSequentially("Disk watch nightly");
+  await expect(page.getByTestId("diff")).toContainText("added: # name: Disk watch nightly");
+});
+
 test("a new blank crontab starts empty; the live file stays untouched", async ({ page }) => {
   await page.getByTestId("new-blank").click();
   await expect(page.getByText("No rows")).toBeVisible();
