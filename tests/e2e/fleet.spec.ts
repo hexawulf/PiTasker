@@ -103,8 +103,12 @@ test("read-only: no edit/run/delete/toggle controls; secrets never shown; no lin
     for (const secret of ["hcpingtoken123", "supersecret-token-value", "abc123def", "hunter2"]) expect(text).not.toContain(secret);
   }
   await page.getByTestId("view-hosts").click();
-  // 4.0: the "Open in Crontab" link is gone with the Crontab tab; nothing on Fleet links anywhere.
-  await expect(page.locator("#main").getByRole("link")).toHaveCount(0);
+  // 4.0: the "Open in Crontab" link is gone with the Crontab tab. The only links in the
+  // content area are the tab links (Fleet/Tasks/Logs/Settings) — none opens an editor.
+  const links = page.locator("#main").getByRole("link");
+  const hrefs = await links.evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute("href")));
+  expect(hrefs.every((h) => ["#main", "/fleet", "/tasks", "/logs", "/settings"].includes(h ?? ""))).toBe(true);
+  await expect(page.getByRole("link", { name: "Open in Crontab" })).toHaveCount(0);
 });
 
 test("refresh and the g f shortcut", async ({ page }) => {

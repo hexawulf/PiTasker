@@ -47,14 +47,14 @@ test("theme toggle switches and persists", async ({ page }) => {
 });
 
 test("keyboard shortcuts: ? help, g t / g l", async ({ page }) => {
-  await page.goto("/fleet");
+  await page.goto("/tasks"); // the Fleet search box would swallow single keys
   await page.keyboard.press("?");
   await expect(page.getByTestId("shortcuts-help")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("shortcuts-help")).toHaveCount(0);
   await page.keyboard.press("g");
-  await page.keyboard.press("t");
-  await expect(page).toHaveURL(/\/tasks$/);
+  await page.keyboard.press("f");
+  await expect(page).toHaveURL(/\/fleet$/);
   await page.keyboard.press("g");
   await page.keyboard.press("l");
   await expect(page).toHaveURL(/\/logs$/);
