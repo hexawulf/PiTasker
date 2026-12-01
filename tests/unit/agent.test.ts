@@ -9,18 +9,20 @@ import { AgentHealthSchema, SnapshotSchema, type Snapshot } from "@shared/fleet"
 import { createAgentHandler } from "../../server/agent/app";
 import { createFailureLimiter, sha256Hex } from "../../server/agent/auth";
 import { agentConfig } from "../../server/agent/config";
+import { redactedLineText } from "../../server/fleet/collector";
+import { parseCrontab } from "../../server/crontab/document";
 // @ts-expect-error — plain ESM test helper
 import { materialize } from "../fleet/materialize.mjs";
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const TOKEN = "agent-test-token-0123456789abcdef0123456789abcdef";
 const HASH = sha256Hex(TOKEN);
-const ADDR = new Set(["127.0.0.1", "192.168.50.120", "::1", "10.77.0.4"]);
+const ADDR = new Set(["127.0.0.1", "192.0.2.10", "::1", "198.51.100.4"]);
 
 describe("agentConfig: refuses to start rather than listen wrongly", () => {
-  const ok = { PITASKER_AGENT_BIND: "192.168.50.120", PITASKER_AGENT_TOKEN_SHA256: HASH };
+  const ok = { PITASKER_AGENT_BIND: "192.0.2.10", PITASKER_AGENT_TOKEN_SHA256: HASH };
   it("accepts a local address and a hash; port defaults to 5017", () => {
-    expect(agentConfig(ok, ADDR)).toEqual({ bind: "192.168.50.120", port: 5017, tokenSha256: HASH });
+    expect(agentConfig(ok, ADDR)).toEqual({ bind: "192.0.2.10", port: 5017, tokenSha256: HASH });
     expect(agentConfig({ ...ok, PITASKER_AGENT_PORT: "6000" }, ADDR)).toMatchObject({ port: 6000 });
   });
   it.each([
@@ -151,6 +153,17 @@ describe("dist/agent.mjs (the bundle itself)", () => {
     expect(src).toContain("execFile(");
   });
 
+  it("agent sources import only types from shared/ (the zod-free guarantee is the bundle check above)", () => {
+    const files = fs.readdirSync(path.join(ROOT, "server", "agent")).filter((f) => f.endsWith(".ts"));
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) {
+      const src = fs.readFileSync(path.join(ROOT, "server", "agent", f), "utf8");
+      for (const m of src.matchAll(/^import\s[^;]*?from\s+"(@shared\/[^"]+)";/gm)) {
+        expect(m[0]).toMatch(/^import\s+type\s/);
+      }
+    }
+  });
+
   const env = (extra: Record<string, string>) => ({
     PATH: process.env.PATH,
     PITASKER_E2E: "1",
@@ -196,6 +209,15 @@ describe("dist/agent.mjs (the bundle itself)", () => {
     expect(snap.errors).toEqual([]);
     expect(snap.agentVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(JSON.stringify(snap)).not.toContain("supersecret-token-value");
+    // 4.0: the snapshot carries the ordered raw lines, and they rebuild the file
+    const zk = snap.sources.find((x): x is Extract<(typeof snap.sources)[number], { kind: "crontab" }> => x.kind === "crontab" && x.owner === "zk")!;
+    expect(zk.lines).toBeDefined();
+    expect(zk.lines!.length).toBeGreaterThan(0);
+    const raw = fs.readFileSync(fx.FAKE_CRONTAB_FILE, "utf8");
+    const expectedDoc = parseCrontab(raw);
+    const expected = expectedDoc.lines.map(redactedLineText).join("\n") + (expectedDoc.trailingNewline ? "\n" : "");
+    expect(zk.lines!.map((l) => l.text).join("\n") + (zk.trailingNewline ? "\n" : "")).toBe(expected);
+    expect(zk.lines!.some((l) => l.text.includes("HC_TOKEN=[REDACTED]"))).toBe(true);
     const h = await fetch(`http://127.0.0.1:${port}/api/agent/health`);
     expect(h.status).toBe(401);
   });

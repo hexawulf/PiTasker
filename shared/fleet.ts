@@ -17,7 +17,7 @@ const short = (n: number) => z.string().max(n);
 export const ScriptInfoSchema = z.object({
   path: short(512),
   exists: z.boolean(),
-  /** Under the bin.git checkout (/home/zk/bin). */
+  /** Under the user's bin.git checkout. */
   inBin: z.boolean(),
   /** In bin.git (git ls-files); null when bin/ isn't a git repo or the script isn't in it. */
   tracked: z.boolean().nullable(),
@@ -47,6 +47,19 @@ export const EntrySchema = z.object({
 
 const EnvLineSchema = z.object({ name: short(128), value: short(2000) });
 
+export { SNAPSHOT_MAX_BYTES } from "./fleet-limits";
+
+/**
+ * One ordered raw line of a crontab (4.0, docs/plans/4.0-crontab-builder.md):
+ * jobs, env lines, comments and blanks, so the Builder can rebuild the file
+ * byte for byte. `text` is the line as written, redacted. A commented-out job
+ * is a "job" line (the builder reads the disabled state from the text).
+ */
+export const SourceLineSchema = z.object({
+  kind: z.enum(["job", "env", "comment", "blank"]),
+  text: short(4000),
+});
+
 export const CrontabSourceSchema = z.object({
   kind: z.literal("crontab"),
   owner: z.enum(["zk", "root"]),
@@ -57,6 +70,14 @@ export const CrontabSourceSchema = z.object({
   /** Env lines (SHELL, PATH, MAILTO, CRON_TZ …); secrets redacted. */
   envLines: z.array(EnvLineSchema).max(200).optional(),
   entries: z.array(EntrySchema).max(2000),
+  /**
+   * Every line in order (4.0 agents). Optional: 3.x agents omit it, and the
+   * collector omits it when the crontab has more than 2000 lines (a partial
+   * line list must never look like the whole file).
+   */
+  lines: z.array(SourceLineSchema).max(2000).optional(),
+  /** Whether the source text ends with a newline; with `lines` the rebuild is byte-exact. */
+  trailingNewline: z.boolean().optional(),
 });
 
 export const FileSourceSchema = z.object({
@@ -119,6 +140,7 @@ export type Source = z.infer<typeof SourceSchema>;
 export type Snapshot = z.infer<typeof SnapshotSchema>;
 export type AgentHealth = z.infer<typeof AgentHealthSchema>;
 export type EnvLine = z.infer<typeof EnvLineSchema>;
+export type SourceLine = z.infer<typeof SourceLineSchema>;
 
 // ─── Hub → browser ─────────────────────────────────────────────────────────
 
