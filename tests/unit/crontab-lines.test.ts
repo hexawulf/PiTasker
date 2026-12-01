@@ -6,7 +6,7 @@ import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
 import { CrontabSourceSchema, SnapshotSchema, type Snapshot } from "@shared/fleet";
-import { crontabLines } from "../../server/fleet/collector";
+import { crontabLines, sourceLines } from "../../server/fleet/collector";
 import { redact } from "../../server/fleet/redact";
 
 const FIX = path.join(__dirname, "..", "fixtures");
@@ -89,6 +89,29 @@ describe("crontabLines: ordered lines round-trip byte for byte", () => {
     const text = 'HC_TOKEN="$(cat /home/user/.hc-token)"\n';
     const { lines } = crontabLines(text, false);
     expect(lines[0]).toEqual({ kind: "env", text: 'HC_TOKEN="$(cat /home/user/.hc-token)"' });
+  });
+
+  it("redacts a substitution that carries a literal, and one from a non-lookup command", () => {
+    const text = 'DB_PASSWORD="$(echo hunter2)"\nAPI_KEY=$(printf abc123def) /home/user/bin/x\n';
+    const { lines } = crontabLines(text, false);
+    expect(lines[0].text).toContain("DB_PASSWORD=");
+    expect(lines[0].text).not.toContain("hunter2");
+    expect(lines[1].text).toContain("API_KEY=[REDACTED]");
+    expect(lines[1].text).not.toContain("abc123def");
+  });
+
+  it("sourceLines: no lines[] unless it is the whole file (count and length caps)", () => {
+    const ok = crontabLines("*/5 * * * * /home/user/bin/poll\n", false);
+    expect(sourceLines(ok)).toBe(ok);
+    // more than 2000 lines
+    const many = crontabLines(`${"*/5 * * * * /home/user/bin/poll\n".repeat(2001)}`, false);
+    expect(many.lines).toHaveLength(2001);
+    expect(sourceLines(many)).toBeNull();
+    // a line longer than the schema's 4000-char cap would be cut off: no lines[] at all
+    const long = `0 3 * * * ${"x".repeat(5000)}\n`;
+    const cut = crontabLines(long, false);
+    expect(cut.lines[0].text.length).toBeGreaterThan(4000);
+    expect(sourceLines(cut)).toBeNull();
   });
 });
 

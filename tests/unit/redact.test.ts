@@ -109,6 +109,15 @@ describe("crontab additions", () => {
     'HC_TOKEN="$(pass show healthcheck/token)"',
   ])("untouched: %s", (line) => expect(redactLine(line).text).toBe(line));
 
+  it.each([
+    // F1 (A6 round 1): a substitution must not shield a literal
+    ["API_KEY=$(true)abc123 /home/user/bin/x", `API_KEY=${R} /home/user/bin/x`],
+    ['HC_TOKEN="$(cat /f) hunter2 $(date)"', `HC_TOKEN="${R}"`],
+    ['DB_PASSWORD="$(echo hunter2)"', `DB_PASSWORD="${R}"`],
+    // the substitution command is not on the lookup allowlist
+    ["API_KEY=$(printf abc123def) /home/user/bin/x", `API_KEY=${R} /home/user/bin/x`],
+  ])("redacted: %s", (input, expected) => expect(redactLine(input).text).toBe(expected));
+
   it("env lines: secret names lose the whole value", () => {
     expect(redactEnv("HC_TOKEN", "abc")).toBe(R);
     expect(redactEnv("DB_PASSWORD", '"p w"')).toBe(R);
@@ -120,6 +129,8 @@ describe("crontab additions", () => {
     // a lookup is not a secret: the value stays (as a command substitution)
     expect(redactEnv("HC_TOKEN", '"$(cat /home/user/.hc-token)"')).toBe('"$(cat /home/user/.hc-token)"');
     expect(redactEnv("DB_PASSWORD", "$(pass show db)")).toBe("$(pass show db)");
+    // a literal smuggled into the command is not a lookup: redacted, as before 4.0
+    expect(redactEnv("DB_PASSWORD", "$(echo hunter2)")).toBe(R);
     expect(redactEnv("PATH", "/usr/bin:/bin")).toBe("/usr/bin:/bin");
     expect(redactEnv("MAILTO", '""')).toBe('""');
     expect(redactEnv("BACKUP_URL", "https://u:p4ss@h/x")).toBe(`https://u:${R}@h/x`);

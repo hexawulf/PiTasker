@@ -152,7 +152,7 @@ describe("dist/agent.mjs (the bundle itself)", () => {
     expect(src).toContain("execFile(");
   });
 
-  it("agent sources import only types from shared/ (zod never reaches the bundle)", () => {
+  it("agent sources import only types from shared/ (the zod-free guarantee is the bundle check above)", () => {
     const files = fs.readdirSync(path.join(ROOT, "server", "agent")).filter((f) => f.endsWith(".ts"));
     expect(files.length).toBeGreaterThan(0);
     for (const f of files) {

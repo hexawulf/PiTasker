@@ -264,9 +264,18 @@ export function crontabLines(text: string, system: boolean): { lines: SourceLine
   const kind = (k: CronLine["kind"]): SourceLine["kind"] =>
     k === "job" || k === "disabled" ? "job" : k === "env" ? "env" : k === "blank" ? "blank" : "comment";
   return {
-    lines: doc.lines.map((l) => ({ kind: kind(l.kind), text: redact(l.raw).slice(0, 4000) })),
+    lines: doc.lines.map((l) => ({ kind: kind(l.kind), text: redact(l.raw) })),
     trailingNewline: doc.trailingNewline,
   };
+}
+
+/**
+ * lines[] only when it can represent the WHOLE file: at most 2000 lines and no
+ * line over the schema's 4000-char cap (a truncated line would look complete
+ * and could be installed cut off). Otherwise null: no lines at all, as 3.x.
+ */
+export function sourceLines(doc: { lines: SourceLine[]; trailingNewline: boolean }): { lines: SourceLine[]; trailingNewline: boolean } | null {
+  return doc.lines.length <= 2000 && doc.lines.every((l) => l.text.length <= 4000) ? doc : null;
 }
 
 async function zkCrontab(ctx: Ctx): Promise<CrontabSource> {
@@ -279,8 +288,8 @@ async function zkCrontab(ctx: Ctx): Promise<CrontabSource> {
   }
   const { entries, envLines } = crontabEntries(`crontab:${ctx.paths.user}`, text, false, ctx.paths.user, ctx);
   const doc = crontabLines(text, false);
-  // More than 2000 lines: no lines[] (a partial list must never look whole).
-  return { kind: "crontab", owner: "zk", hash: sha256(text), envLines, entries, ...(doc.lines.length <= 2000 ? doc : {}) };
+  // lines[] only when it is the whole file (see sourceLines).
+  return { kind: "crontab", owner: "zk", hash: sha256(text), envLines, entries, ...(sourceLines(doc) ?? {}) };
 }
 
 async function rootCrontab(ctx: Ctx): Promise<CrontabSource> {
@@ -293,7 +302,7 @@ async function rootCrontab(ctx: Ctx): Promise<CrontabSource> {
   const text = await fs.promises.readFile(ctx.paths.rootSnapshot, "utf8");
   const { entries, envLines } = crontabEntries("crontab:root", text, false, "root", ctx);
   const doc = crontabLines(text, false);
-  return { kind: "crontab", owner: "root", hash: sha256(text), snapshotAt: st.mtime.toISOString(), envLines, entries, ...(doc.lines.length <= 2000 ? doc : {}) };
+  return { kind: "crontab", owner: "root", hash: sha256(text), snapshotAt: st.mtime.toISOString(), envLines, entries, ...(sourceLines(doc) ?? {}) };
 }
 
 async function systemFiles(ctx: Ctx): Promise<FileSource[]> {
