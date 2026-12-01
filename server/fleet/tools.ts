@@ -9,7 +9,10 @@
 // tests/fakes/), and the fixture paths (PITASKER_ETC_DIR, PITASKER_BIN_DIR,
 // PITASKER_ROOT_CRON_SNAPSHOT) must not be the real ones — otherwise the
 // collector refuses to run. git is allowed (it only reads the scratch bin repo).
-import { execFile } from "child_process";
+// The DEFAULT import, so the suite-wide crontab spy (tests/setup/crontab-spy.ts)
+// can patch module.exports.execFile and be seen by this module: named ESM
+// bindings are snapshot at import time and would bypass the spy.
+import cp from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -138,7 +141,7 @@ export function runTool(name: string, argv: readonly string[], opts: RunOpts = {
     return Promise.reject(e);
   }
   return new Promise((resolve, reject) => {
-    execFile(
+    cp.execFile(
       bin,
       [...argv],
       {

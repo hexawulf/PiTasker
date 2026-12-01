@@ -10,11 +10,13 @@
 //      crontab call with other argv anywhere in the unit suite.
 // Never weaken or skip these tests to make something pass — that is Stop
 // condition 3 of the 4.0 runbook.
+import cp from "child_process";
 import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
 import pkg from "../../package.json";
 import { READ_ONLY_ARGV, runTool } from "../../server/fleet/tools";
+import { spyIsLive } from "../setup/crontab-spy";
 
 const root = path.resolve(__dirname, "..", "..");
 const serverDir = path.join(root, "server");
@@ -29,6 +31,22 @@ function walk(dir: string): string[] {
   }
   return out;
 }
+
+describe("the suite-wide crontab spy (tests/setup/crontab-spy.ts)", () => {
+  it("is live in this process and intercepts the default-import child_process calls", () => {
+    expect(spyIsLive()).toBe(true); // if this fails, the patch never applied: the guard is dead
+    expect(() => cp.execFile("crontab", ["-r"])).toThrow(/Invariant R violated/);
+    expect(() => cp.spawn("crontab", ["-"])).toThrow(/Invariant R violated/);
+    expect(() => cp.spawnSync("crontab", ["-l", "-u", "root"])).toThrow(/Invariant R violated/);
+    expect(() => cp.exec("crontab -e")).toThrow(/Invariant R violated/);
+    expect(() => cp.execSync("crontab -r")).toThrow(/Invariant R violated/);
+    // the only allowed argv passes through to the (fake) binary
+    fs.writeFileSync(process.env.FAKE_CRONTAB_FILE!, "# ok\n");
+    expect(() => cp.execFile("crontab", ["-l"])).not.toThrow();
+    // a non-crontab program is untouched
+    expect(() => cp.execFile("/bin/true", [])).not.toThrow();
+  });
+});
 
 describe("static scan: server/ stays read-only", () => {
   it("child_process is imported only by the read-only exec helper", () => {

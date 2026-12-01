@@ -46,7 +46,7 @@ test("theme toggle switches and persists", async ({ page }) => {
   await expect(html).toHaveClass(before === "dark" ? /light/ : /dark/);
 });
 
-test("keyboard shortcuts: ? help, g t / g l", async ({ page }) => {
+test("keyboard shortcuts: ? help, g f / g t / g l", async ({ page }) => {
   await page.goto("/tasks"); // the Fleet search box would swallow single keys
   await expect(page.getByTestId("tasks-placeholder")).toBeVisible(); // the SPA must be mounted first
   await page.keyboard.press("?");
@@ -56,6 +56,9 @@ test("keyboard shortcuts: ? help, g t / g l", async ({ page }) => {
   await page.keyboard.press("g");
   await page.keyboard.press("f");
   await expect(page).toHaveURL(/\/fleet$/);
+  await page.keyboard.press("g");
+  await page.keyboard.press("t");
+  await expect(page).toHaveURL(/\/tasks$/);
   await page.keyboard.press("g");
   await page.keyboard.press("l");
   await expect(page).toHaveURL(/\/logs$/);

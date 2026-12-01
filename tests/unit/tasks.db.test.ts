@@ -68,17 +68,22 @@ describe.skipIf(!hasPg)("startup hygiene", () => {
 describe.skipIf(!hasPg)("legacy tasks export", () => {
   const stateDir = () => process.env.PITASKER_STATE_DIR!;
 
-  it("exports tasks and runs once, 0600, and never again", async () => {
+  it("exports tasks and runs once, 0600, redacted, and never again", async () => {
     fs.rmSync(stateDir(), { recursive: true, force: true });
     const t = await storage.createTask({ name: "old", cronSchedule: "@daily", command: "/home/user/bin/x", isSystemManaged: true });
-    await storage.createRun(t.id, "manual");
+    const run = await storage.createRun(t.id, "manual");
+    // a row written before redaction existed may hold a secret: the export must not
+    await storage.finishRun(run.id, { status: "failed", stdout: "API_TOKEN=hunter2\n", stderr: null });
+    await storage.updateTask(t.id, { output: "password=hunter2" });
 
     const { exportLegacyTasks } = await import("../../server/services/legacyExport");
     const name = await exportLegacyTasks(new Date("2026-12-01T00:00:00Z"));
     expect(name).toMatch(/^legacy-tasks-20261201T000000000Z\.json$/);
     const file = path.join(stateDir(), name!);
     expect(fs.statSync(file).mode & 0o777).toBe(0o600);
-    const payload = JSON.parse(fs.readFileSync(file, "utf8"));
+    const raw = fs.readFileSync(file, "utf8");
+    expect(raw).not.toContain("hunter2");
+    const payload = JSON.parse(raw);
     expect(payload.tasks).toHaveLength(1);
     expect(payload.task_runs).toHaveLength(1);
     expect(payload.task_runs[0]).toMatchObject({ taskId: t.id, trigger: "manual" });
