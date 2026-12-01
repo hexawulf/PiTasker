@@ -48,6 +48,7 @@ test("theme toggle switches and persists", async ({ page }) => {
 
 test("keyboard shortcuts: ? help, g t / g l", async ({ page }) => {
   await page.goto("/tasks"); // the Fleet search box would swallow single keys
+  await expect(page.getByTestId("tasks-placeholder")).toBeVisible(); // the SPA must be mounted first
   await page.keyboard.press("?");
   await expect(page.getByTestId("shortcuts-help")).toBeVisible();
   await page.keyboard.press("Escape");
