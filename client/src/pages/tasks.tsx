@@ -117,7 +117,9 @@ export default function TasksPage() {
   // draft loaded from hash X stays tied to X even after the live file moves to
   // Y (that is what makes the stale banner and B3's install check honest).
   const initial = useMemo(() => {
-    if (blank) return { doc: { rows: [], trailingNewline: true }, baseHash: "" };
+    // a blank build still replaces the node's WHOLE crontab: its base is the
+    // live hash, so the snippet refuses if the node changed (B3 review r1 #2)
+    if (blank) return { doc: { rows: [], trailingNewline: true }, baseHash: source?.hash ?? "" };
     if (draft.data?.doc && hostId === draft.data.node && owner === draft.data.owner) return { doc: rowsFromDraft(draft.data.doc.lines, draft.data.doc.trailingNewline), baseHash: draft.data.baseHash };
     if (liveDoc) return { doc: liveDoc, baseHash: source?.hash ?? "" };
     return { doc: { rows: [], trailingNewline: true }, baseHash: "" };
@@ -235,27 +237,31 @@ export default function TasksPage() {
   // time differs per download, so only the text can be compared), or with
   // its locked rows redacted alike (changes-only applied by hand: the hub
   // never has the real value, so the hash cannot match)
-  const matchesLive = installHash === liveHash || (hasLines && withoutHeader(liveText) === generatedText);
+  const matchesLive = installHash === liveHash || (hasLines && withoutHeader(liveText) === withoutHeader(generatedText));
   const installDone = draftOpen && matchesLive && baseHash !== liveHash;
   const waitingForInstall = draftOpen && !matchesLive;
-  const [installedFor, setInstalledFor] = useState<string | null>(null);
-  const closedDrafts = useRef(new Set<string>());
+  // Installed ✓ belongs to ONE install (key × the hash the node moved to) and
+  // shows only while nothing new has been edited (B3 review r1 #1): the page
+  // then starts over from the installed file — the live rows, with the new
+  // live hash as the base — so the next edit saves a fresh draft that waits
+  // for ITS install, and its snippet checks against the right hash.
+  const [installedFor, setInstalledFor] = useState<{ key: string; hash: string } | null>(null);
+  const closing = useRef<string | null>(null);
   useEffect(() => {
-    if (!installDone || closedDrafts.current.has(key)) return;
-    closedDrafts.current.add(key);
-    setInstalledFor(key);
+    if (!installDone || !liveHash) return;
+    const once = `${key}\0${liveHash}`;
+    if (closing.current === once) return;
+    closing.current = once;
+    setInstalledFor({ key, hash: liveHash });
     // close the draft: the node now IS this content
     dropPendingSave();
-    void (async () => {
-      try {
-        await api("DELETE", `/api/drafts/${hostId}/${owner}`);
-      } catch {
-        /* already gone */
-      }
-      qc.setQueryData(["/api/drafts", hostId, owner], null);
-    })();
-  }, [installDone, key]); // eslint-disable-line react-hooks/exhaustive-deps -- runs once per key (closedDrafts guards it); hostId/owner/qc are stable for the key
-  const installVerified = installedFor === key;
+    qc.setQueryData(["/api/drafts", hostId, owner], null);
+    resetDoc();
+    void api("DELETE", `/api/drafts/${hostId}/${owner}`).catch(() => {
+      /* already gone */
+    });
+  }, [installDone, key, liveHash]); // eslint-disable-line react-hooks/exhaustive-deps -- once per install (closing guards it); hostId/owner/qc are stable for the key
+  const installVerified = installedFor?.key === key && installedFor.hash === liveHash && pristine && !draft.data;
   // poll the fleet while a draft waits for its install to land
   useEffect(() => {
     if (!waitingForInstall) return;

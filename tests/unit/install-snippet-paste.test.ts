@@ -59,10 +59,22 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 function paste(shell: "bash" | "zsh", snippet: string, answer: string) {
   const file = path.join(dir, "snippet.txt");
   fs.writeFileSync(file, snippet);
+  // a `sudo` shim for the root snippet, in this test's temp dir only (never
+  // in tests/fakes, which the e2e hub has on its PATH): it logs and runs
+  const shim = path.join(dir, "shim");
+  fs.mkdirSync(shim, { recursive: true });
+  fs.writeFileSync(path.join(shim, "sudo"), '#!/bin/sh\necho "sudo $*" >> "$FAKE_SUDO_LOG"\nexec "$@"\n', { mode: 0o755 });
   const r = spawnSync("python3", [PASTE, shell, file, answer], {
     encoding: "utf8",
     timeout: 60_000,
-    env: { ...process.env, PATH: `${FAKES}:${process.env.PATH ?? ""}`, HOME: path.join(dir, "home"), FAKE_CRONTAB_FILE: live },
+    env: {
+      ...process.env,
+      PATH: `${shim}:${FAKES}:${process.env.PATH ?? ""}`,
+      HOME: path.join(dir, "home"),
+      FAKE_CRONTAB_FILE: live,
+      FAKE_CRONTAB_LOG: path.join(dir, "crontab.log"),
+      FAKE_SUDO_LOG: path.join(dir, "sudo.log"),
+    },
   });
   const status = /STATUS=(\d+|dead)\s*$/.exec(r.stdout)?.[1];
   return { out: r.stdout, status };
@@ -149,6 +161,31 @@ describe.skipIf(!has("python3"))("pasted into a real interactive shell", () => {
         expect(r.out).toContain("Not installed. The backup stays:");
         expect(fs.readFileSync(live, "utf8")).toBe("0 1 * * * old-job\n");
         expect(backups()).toHaveLength(1);
+      });
+
+      it("root: reads, backs up and installs through `sudo crontab -u root` (B3 review r1 #3)", () => {
+        fs.writeFileSync(live, "0 1 * * * old-job\n");
+        const doc = docFromText(CURATED);
+        const r = paste(shell, installSnippet(doc, "hub", "root", sha("0 1 * * * old-job\n")), "y");
+        expect(r.status, r.out).toBe("0");
+        expect(fs.readFileSync(live).equals(Buffer.from(installFileText(doc)))).toBe(true);
+        expect(r.out).toContain(`Installed. The new crontab hash is:\n${sha(installFileText(doc))}`);
+        // every crontab call went through sudo, with -u root
+        const sudo = fs.readFileSync(path.join(dir, "sudo.log"), "utf8").trim().split("\n");
+        expect(sudo.every((l) => l.startsWith("sudo crontab -u root "))).toBe(true);
+        expect(sudo).toContain("sudo crontab -u root -l");
+        expect(sudo.some((l) => /^sudo crontab -u root \/\S+$/.test(l))).toBe(true); // the install: a file
+        const calls = fs.readFileSync(path.join(dir, "crontab.log"), "utf8").trim().split("\n");
+        expect(calls.every((l) => l.startsWith("crontab -u root "))).toBe(true);
+        // the backup (written through `| cat`) holds the old root crontab
+        expect(fs.readFileSync(path.join(dir, "home", "backups", backups()[0]), "utf8")).toBe("0 1 * * * old-job\n");
+      });
+
+      it("root: a base-hash mismatch refuses, installs nothing", () => {
+        fs.writeFileSync(live, "0 1 * * * changed\n");
+        const r = paste(shell, installSnippet(docFromText(CURATED), "hub", "root", sha("0 1 * * * old-job\n")), "y");
+        expect(r.status, r.out).toBe("1");
+        expect(fs.readFileSync(live, "utf8")).toBe("0 1 * * * changed\n");
       });
 
       it("a base-hash mismatch refuses before asking: nothing installed, no backup, exit 1, the shell survives", () => {

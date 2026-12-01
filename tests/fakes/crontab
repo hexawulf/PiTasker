@@ -29,6 +29,14 @@ install_from() { # install_from FILE — the write path stdin and a file share
   mv "$tmp" "$f"
 }
 
+# -u USER first, as the root install snippet calls it (`sudo crontab -u root
+# -l`, `sudo crontab -u root FILE`): the same fake file; the user only shows
+# in the log line above
+if [ "${1:-}" = "-u" ]; then
+  if [ -z "${2:-}" ]; then echo "fake crontab: -u needs a user" >&2; exit 2; fi
+  shift 2
+fi
+
 case "${1:-}" in
   -l)
     if [ -e "$f" ]; then cat "$f"; else echo "no crontab for ${USER:-test}" >&2; exit 1; fi

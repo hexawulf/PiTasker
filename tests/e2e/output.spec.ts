@@ -5,6 +5,7 @@
 // ✓ and closes the draft when the node's next snapshot matches. Locked
 // [REDACTED] rows block full-file output and say which row and why.
 import { spawnSync } from "child_process";
+import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
 import { CRONTAB, crontab, expect, test } from "./helpers";
@@ -89,6 +90,45 @@ test("build → snippet → install against the fake crontab → the next snapsh
   // the draft is really gone: no discard, no waiting banner
   await expect(page.getByTestId("discard-draft")).toHaveCount(0);
   await expect(page.getByTestId("diff-identical")).toBeVisible();
+});
+
+test("after one install, the next edit waits for ITS install, and its snippet installs (B3 review r1 #1)", async ({ page }) => {
+  await editTheBackupJob(page);
+  await page.getByTestId("install-snippet-toggle").click();
+  expect(runSnippet(await snippetOf(page), "y").status).toBe("0");
+  await page.evaluate(() => fetch("/api/fleet?refresh=1", { credentials: "same-origin" }));
+  await page.reload();
+  await expect(page.getByTestId("verify-status")).toContainText("Installed ✓", { timeout: 15_000 });
+
+  // a second edit on the same page: no stale "Installed ✓", it waits
+  const job = page.locator('[data-testid="job-row"]', { hasText: "30 7 * * *" }).first();
+  await job.getByLabel("Minute").first().fill("45");
+  await expect(page.getByTestId("draft-status")).toContainText("Draft saved", { timeout: 10_000 });
+  await expect(page.getByTestId("verify-status")).toContainText("Waiting for install");
+  await expect(page.getByTestId("verify-status")).not.toContainText("Installed ✓");
+  // its snippet is built against the NEW live hash: it installs, not refuses
+  if (!(await page.getByTestId("install-snippet").isVisible())) await page.getByTestId("install-snippet-toggle").click();
+  const second = runSnippet(await snippetOf(page), "y");
+  expect(second.status, second.stdout).toBe("0");
+  expect(crontab()).toContain("45 7 * * *");
+  await page.evaluate(() => fetch("/api/fleet?refresh=1", { credentials: "same-origin" }));
+  await page.reload();
+  await expect(page.getByTestId("verify-status")).toContainText("Installed ✓", { timeout: 15_000 });
+  await expect(page.getByTestId("discard-draft")).toHaveCount(0);
+});
+
+test("a New blank crontab's snippet still checks the node's live hash (B3 review r1 #2)", async ({ page }) => {
+  await page.getByTestId("new-blank").click();
+  await page.getByTestId("add-job").click();
+  await page.getByTestId("install-snippet-toggle").click();
+  const snippet = await snippetOf(page);
+  const live = crontab();
+  expect(snippet).toContain(`base_hash='${createHash("sha256").update(live).digest("hex")}'`);
+  // the node changes after the blank was started: the paste refuses
+  fs.writeFileSync(CRONTAB, `${live}# changed out of band\n`);
+  const r = runSnippet(snippet, "y");
+  expect(r.status, r.stdout).toBe("1");
+  expect(r.stdout).toContain("REFUSING to install");
 });
 
 test("the snippet refuses on a base-hash mismatch and installs nothing (even with y)", async ({ page }) => {

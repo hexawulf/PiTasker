@@ -36,7 +36,9 @@ export function headerComment(generatedAt: string, baseHash: string): string {
  * It ends with a newline like the install text: `crontab <file>` refuses a
  * file whose last line has none ("premature EOF"). */
 export function fullFileText(doc: BuilderDoc, generatedAt: string, baseHash: string): string {
-  return `${headerComment(generatedAt, baseHash)}\n${installFileText(doc)}`;
+  // a node that installed an earlier download already holds a header: this
+  // one replaces it, so headers do not pile up (B3 review r1 #4)
+  return `${headerComment(generatedAt, baseHash)}\n${withoutHeader(installFileText(doc))}`;
 }
 
 /** The live text without a leading PiTasker header comment: a node that
