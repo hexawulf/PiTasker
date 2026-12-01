@@ -7,6 +7,7 @@ All notable changes to PiTasker. Versions follow semver per phase
 
 ### Security
 - Pin `websocket-driver` to `^0.8.3` with an npm override (GHSA-c4gv-fww2-jp3r, GHSA-v36f-rjg3-3v46, GHSA-9g4r-f5gq-qjrr, GHSA-7487-9gcw-9w8w, GHSA-v674-7268-hvqh). It came in through `firebase-admin` → `@firebase/database` → `faye-websocket`; PiTasker never opens a Realtime Database socket, so the hub was not reachable through it. The advisories appeared after the 4.0.0 gate and blocked the 4.0.0 release workflow, so 4.0.0 has a tag but no GitHub release. `npm audit --omit=dev`: 0 vulnerabilities.
+- Dev only: `cross-spawn` 7.0.6 → 7.1.2 (GHSA-ghv9-86vm-4v8m, Windows batch files; used by eslint). `npm audit`: 0 vulnerabilities.
 
 ## [4.0.0] — 2026-12-02
 
