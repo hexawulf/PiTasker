@@ -2,11 +2,12 @@
 // crontab, the fixture fleet and the scratch database, never a real host.
 //   PITASKER_SCREENSHOT_HOSTNAME=alpha npm run screenshots   (PITASKER_TEST_PG_URL set, as for test:e2e)
 // The hostname shim (tests/screenshots/hostname-shim.cjs) gives the hub a
-// neutral name, and the fixture hosts live under /tmp/pitasker-demo (their
+// neutral name, and the fixture hosts live in a fresh /tmp/pitasker-demo.XXXXXX (their
 // paths show in the script picker and on Fleet). Every page is checked for real-looking identifiers — private
 // addresses, emails, fleet host names and the clone's own path — before it is
 // captured. 4.0: the Builder (desktop + 390 px, light + dark) and Fleet.
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { expect, test, type Page } from "@playwright/test";
 import { resetState } from "../e2e/helpers";
@@ -16,9 +17,10 @@ const OUT = path.join(ROOT, "docs", "screenshots");
 const DEMO = fs.readFileSync(path.join(ROOT, "tests", "fixtures", "crontab.demo"), "utf8");
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Anything that looks like a private address, an email, a real host name, a
-// real home directory or the path of this clone.
+// real home directory, the path of this clone, or the real user@ (the shim
+// shows demo@alpha).
 const FORBIDDEN = new RegExp(
-  String.raw`\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+|@[a-z0-9-]+\.[a-z]{2,}|\bpi?apps\d*\b|\blinux(?:svr|ws)\d*\b|(?<![\w.-])/home/(?!user\b)[a-z]|` + escape(ROOT),
+  String.raw`\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+|@[a-z0-9-]+\.[a-z]{2,}|\bpi?apps\d*\b|\blinux(?:svr|ws)\d*\b|(?<![\w.-])/home/(?!user\b)[a-z]|` + escape(ROOT) + String.raw`|\b` + escape(os.userInfo().username) + "@",
   "i",
 );
 

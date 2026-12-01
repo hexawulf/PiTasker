@@ -248,16 +248,23 @@ export default function TasksPage() {
   // then starts over from the installed file — the live rows, with the new
   // live hash as the base — so the next edit saves a fresh draft that waits
   // for ITS install, and its snippet checks against the right hash.
-  // `unchecked`: matched only by text with [REDACTED] lines in it — the hub
-  // cannot tell a typed secret from a typed placeholder (B3 review r3 #2)
-  const [installedFor, setInstalledFor] = useState<{ key: string; hash: string; unchecked: boolean } | null>(null);
+  // What the match proves when the file holds [REDACTED] lines (the agent
+  // hashes the REAL file, the hub only sees the redacted text):
+  //   hash match      → the node holds the literal placeholder: broken
+  //                     (B4 review r1 #2)
+  //   text match only → the redacted lines may hold the real values or the
+  //                     placeholder: unchecked (B3 review r3 #2)
+  //   no [REDACTED]   → exact
+  type InstallResult = "exact" | "redacted-unchecked" | "placeholder";
+  const [installedFor, setInstalledFor] = useState<{ key: string; hash: string; result: InstallResult } | null>(null);
   const closing = useRef<string | null>(null);
   useEffect(() => {
     if (!installDone || !liveHash) return;
     const once = `${key}\0${liveHash}`;
     if (closing.current === once) return;
     closing.current = once;
-    setInstalledFor({ key, hash: liveHash, unchecked: installHash !== liveHash && generatedText.includes(REDACTED_MARK) });
+    const redacted = generatedText.includes(REDACTED_MARK);
+    setInstalledFor({ key, hash: liveHash, result: !redacted ? "exact" : installHash === liveHash ? "placeholder" : "redacted-unchecked" });
     // close the draft: the node now IS this content
     dropPendingSave();
     qc.setQueryData(["/api/drafts", hostId, owner], null);
@@ -613,7 +620,7 @@ export default function TasksPage() {
             hasSource={!!source}
             lockedLineNos={lockedRows(doc.rows)}
             waiting={waitingForInstall && !installVerified}
-            installed={installVerified ? (installedFor?.unchecked ? "redacted-unchecked" : "exact") : null}
+            installed={installVerified ? (installedFor?.result ?? null) : null}
           />
           <p className="text-xs text-pi-text-muted">PiTasker never installs anything — Invariant R. The crontab stays read-only; you install the output yourself.</p>
         </div>

@@ -210,13 +210,54 @@ test("a changes-only install on a locked node verifies as \"Installed ✓ (redac
     await expect(async () => {
       await page.evaluate(() => fetch("/api/fleet?refresh=1", { credentials: "same-origin" }));
       await page.reload();
-      await expect(page.getByTestId("verify-status")).toContainText("Installed ✓ (redacted lines unchecked)", { timeout: 3_000 });
+      await expect(page.getByTestId("verify-status")).toHaveAttribute("data-result", "redacted-unchecked", { timeout: 3_000 });
+      await expect(page.getByTestId("verify-status")).toContainText("Installed ✓ (redacted lines unchecked)");
     }).toPass({ timeout: 60_000, intervals: [5_000] });
     await expect(page.getByTestId("verify-status")).toContainText("not the placeholder");
   } finally {
     fs.writeFileSync(betaCrontab, original);
     // wait until the hub sees beta's original file again (the agent's 30 s
     // cache), so the tests after this one start from the fixture
+    await expect(async () => {
+      const lines = await page.evaluate(async () => {
+        const r = await fetch("/api/fleet/beta?refresh=1", { credentials: "same-origin" });
+        const h = await r.json();
+        const src = h?.snapshot?.sources?.find((x: { kind: string; owner?: string }) => x.kind === "crontab" && x.owner === "zk");
+        return (src?.lines ?? []).map((l: { text: string }) => l.text).join("\n");
+      });
+      expect(lines).toContain("*/10 * * * *");
+    }).toPass({ timeout: 60_000, intervals: [5_000] });
+  }
+});
+
+test("a node that holds the literal [REDACTED] placeholder is reported as broken, never ✓ (B4 review r1 #2)", async ({ page }) => {
+  test.setTimeout(120_000);
+  const betaCrontab = path.join(E2E, "fleet", "beta", "fleet", "crontab");
+  const original = fs.readFileSync(betaCrontab, "utf8");
+  try {
+    await page.goto("/tasks?host=beta");
+    await expect(page.getByTestId("builder")).toBeVisible();
+    await page.evaluate(() => fetch("/api/fleet?refresh=1", { credentials: "same-origin" }));
+    await page.reload();
+    const job = page.locator('[data-testid="job-row"]', { hasText: "*/10" }).first();
+    await job.locator('[data-mode="advanced"]').click();
+    await job.getByTestId("cron-expr").fill("*/20 * * * *");
+    await expect(page.getByTestId("draft-status")).toContainText("Draft saved", { timeout: 10_000 });
+    // the operator pastes the draft AS SHOWN — placeholder included — so the
+    // node's REAL file is byte for byte the generated text
+    const draft = await page.evaluate(async () => (await (await fetch("/api/drafts/beta/zk", { credentials: "same-origin" })).json()) as { doc: { lines: { text: string }[]; trailingNewline: boolean } });
+    const generated = draft.doc.lines.map((l) => l.text).join("\n") + (draft.doc.trailingNewline ? "\n" : "");
+    expect(generated).toContain("[REDACTED]");
+    fs.writeFileSync(betaCrontab, generated);
+    await expect(async () => {
+      await page.evaluate(() => fetch("/api/fleet?refresh=1", { credentials: "same-origin" }));
+      await page.reload();
+      await expect(page.getByTestId("verify-status")).toHaveAttribute("data-result", "placeholder", { timeout: 3_000 });
+    }).toPass({ timeout: 60_000, intervals: [5_000] });
+    await expect(page.getByTestId("verify-status")).toContainText("Installed, but broken");
+    await expect(page.getByTestId("verify-status")).not.toContainText("✓");
+  } finally {
+    fs.writeFileSync(betaCrontab, original);
     await expect(async () => {
       const lines = await page.evaluate(async () => {
         const r = await fetch("/api/fleet/beta?refresh=1", { credentials: "same-origin" });

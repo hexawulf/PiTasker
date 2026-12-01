@@ -172,7 +172,12 @@ export function createFleetHub(o: FleetHubOptions) {
     const agentMajor = major(snap.agentVersion);
     const generatedMs = Date.parse(snap.generatedAt);
     if (Number.isNaN(generatedMs) || now() - generatedMs > staleMs) s.status = "stale";
-    else if (hubMajor === "3" && agentMajor === "2") s.status = "update-available";
+    // an agent exactly one major behind speaks a compatible protocol (3.x hub
+    // + 2.x agents; 4.0 hub + 3.x agents, which only lack lines[]): its data
+    // is shown, with an update notice. Agents began at 2.x, so the rule
+    // starts at a 3.x hub. Two or more majors apart, or ahead: incompatible
+    // (B4 review r1 #1).
+    else if (hubMajor && agentMajor && Number(hubMajor) >= 3 && Number(agentMajor) === Number(hubMajor) - 1) s.status = "update-available";
     else if (hubMajor && agentMajor && hubMajor !== agentMajor) s.status = "version-mismatch";
     else s.status = "online";
   }

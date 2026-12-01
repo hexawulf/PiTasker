@@ -142,6 +142,23 @@ describe("fleet hub", () => {
     ]);
   });
 
+  it("a 4.0 hub keeps 3.x agents (no lines[], update notice); 2.x and 5.x agents are a mismatch (B4 review r1 #1)", async () => {
+    const versions: Record<string, string> = { three: "3.1.0", four: "4.0.0", two: "2.9.9", five: "5.0.0" };
+    const hub = make([host("three"), host("four"), host("two"), host("five")], (url) =>
+      json(snap({ agentVersion: versions[new URL(url).hostname.split(".")[0]] })),
+      { hubVersion: "4.0.0" },
+    );
+    const r = await hub.list();
+    expect(r.hosts.slice(1).map((h) => [h.id, h.status, h.snapshot?.agentVersion])).toEqual([
+      ["three", "update-available", "3.1.0"],
+      ["four", "online", "4.0.0"],
+      ["two", "version-mismatch", "2.9.9"],
+      ["five", "version-mismatch", "5.0.0"],
+    ]);
+    // a 3.x agent's jobs are shown, not greyed: its snapshot is kept
+    expect(r.hosts[1].snapshot).not.toBeNull();
+  });
+
   it("caps the body at 1 MB (content-length or streamed)", async () => {
     const big = "x".repeat(2048);
     const hub = make([host("a"), host("b")], (url) =>
