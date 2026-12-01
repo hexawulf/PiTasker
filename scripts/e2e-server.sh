@@ -68,6 +68,9 @@ DATABASE_URL="$DB_URL" PITASKER_ADMIN_PASSWORD="$(cat "$E2E/password")" npx tsx 
 
 # ── Fleet: fixture hosts and agents (never the real system) ──────────────
 FLEET="$E2E/fleet"
+# README screenshots: the fixture hosts' paths show in the UI (script picker,
+# Fleet), so they live under a neutral directory, never this clone's path
+if [ -n "${PITASKER_SCREENSHOT_HOSTNAME:-}" ]; then FLEET=/tmp/pitasker-demo; fi
 rm -rf "$FLEET" "$E2E/state/fleet"
 mkdir -p "$FLEET" "$E2E/state/fleet"
 fixture_env() { node "$ROOT/tests/fleet/materialize.mjs" "$1" "$FLEET/$1"; }
@@ -96,8 +99,16 @@ chmod 600 "$E2E/state/fleet/delta.json"
 kill "${AGENT_PIDS[-1]}"; unset 'AGENT_PIDS[-1]'
 mapfile -t HUB_FLEET < <(fixture_env alpha | grep -Ev '^(FAKE_CRONTAB_FILE|PITASKER_BIN_DIR)=')
 
+# the hub's crontab calls of THIS run only: the global teardown
+# (tests/e2e/global-teardown.ts) fails the run unless every one is `crontab -l`
+: > "$E2E/crontab.log"
+# README screenshots: a neutral host name for the hub (tests/screenshots/hostname-shim.cjs)
+SHIM=()
+if [ -n "${PITASKER_SCREENSHOT_HOSTNAME:-}" ]; then
+  SHIM=(NODE_OPTIONS="--require $ROOT/tests/screenshots/hostname-shim.cjs" PITASKER_SCREENSHOT_HOSTNAME="$PITASKER_SCREENSHOT_HOSTNAME")
+fi
 echo "serving dist-e2e on :$PORT (fake crontab: $E2E/crontab; fleet agents on :5028/:5029)"
-env PATH="$E2E/fake-bin:$PATH" FAKE_CRONTAB_FILE="$E2E/crontab" FAKE_CRONTAB_LOG="$E2E/crontab.log" \
+env "${SHIM[@]}" PATH="$E2E/fake-bin:$PATH" FAKE_CRONTAB_FILE="$E2E/crontab" FAKE_CRONTAB_LOG="$E2E/crontab.log" \
   PITASKER_E2E=1 PITASKER_STATE_DIR="$E2E/state" \
   PITASKER_BIN_DIR="$E2E/bin" LOG_DIR="$E2E/logs" PITASKER_TZ=Asia/Taipei \
   PITASKER_FAKE_BIN_DIR="$E2E/fake-bin" "${HUB_FLEET[@]}" \

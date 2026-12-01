@@ -36,7 +36,9 @@ export function BuilderOutput({
   /** 1-based line numbers of the rows that hold [REDACTED]. */
   lockedLineNos: number[];
   waiting: boolean;
-  installed: boolean;
+  /** exact: the node holds the generated file (hash or text); redacted-
+   * unchecked: it matched only with its [REDACTED] lines redacted alike. */
+  installed: "exact" | "redacted-unchecked" | null;
 }) {
   const { toast } = useToast();
   const [showSnippet, setShowSnippet] = useState(false);
@@ -147,7 +149,14 @@ export function BuilderOutput({
       )}
       {installed && (
         <p className="rounded-lg border border-pi-success bg-pi-success-soft p-2 text-xs text-pi-text" data-testid="verify-status">
-          Installed ✓ — the node&apos;s crontab matches this draft. The draft is closed.
+          {installed === "exact" ? (
+            <>Installed ✓ — the node&apos;s crontab matches this draft. The draft is closed.</>
+          ) : (
+            <>
+              Installed ✓ (redacted lines unchecked) — the node&apos;s crontab matches this draft except for the [REDACTED] values, which the hub never sees.
+              Check on the node that each one holds the real value, not the placeholder. The draft is closed.
+            </>
+          )}
         </p>
       )}
     </div>

@@ -188,6 +188,47 @@ test("installing the DOWNLOADED file (header comment and all) also shows Install
   await expect(page.getByTestId("discard-draft")).toHaveCount(0);
 });
 
+test("a changes-only install on a locked node verifies as \"Installed ✓ (redacted lines unchecked)\" (B3 review r3 #2)", async ({ page }) => {
+  test.setTimeout(120_000);
+  const betaCrontab = path.join(E2E, "fleet", "beta", "fleet", "crontab");
+  const original = fs.readFileSync(betaCrontab, "utf8");
+  try {
+    await page.goto("/tasks?host=beta");
+    await expect(page.getByTestId("builder")).toBeVisible();
+    await page.evaluate(() => fetch("/api/fleet?refresh=1", { credentials: "same-origin" }));
+    await page.reload();
+    const job = page.locator('[data-testid="job-row"]', { hasText: "*/10" }).first();
+    await job.locator('[data-mode="advanced"]').click();
+    await job.getByTestId("cron-expr").fill("*/20 * * * *");
+    await expect(page.getByTestId("draft-status")).toContainText("Draft saved", { timeout: 10_000 });
+    await expect(page.getByTestId("verify-status")).toContainText("Waiting for install");
+    // the operator applies the changes-only edit by hand on the node: the
+    // real secret stays, so only the redacted text can match
+    expect(original).toContain("*/10 * * * *");
+    fs.writeFileSync(betaCrontab, original.replace("*/10 * * * *", "*/20 * * * *"));
+    // the agent caches its snapshot for 30 s (server/agent/index.ts)
+    await expect(async () => {
+      await page.evaluate(() => fetch("/api/fleet?refresh=1", { credentials: "same-origin" }));
+      await page.reload();
+      await expect(page.getByTestId("verify-status")).toContainText("Installed ✓ (redacted lines unchecked)", { timeout: 3_000 });
+    }).toPass({ timeout: 60_000, intervals: [5_000] });
+    await expect(page.getByTestId("verify-status")).toContainText("not the placeholder");
+  } finally {
+    fs.writeFileSync(betaCrontab, original);
+    // wait until the hub sees beta's original file again (the agent's 30 s
+    // cache), so the tests after this one start from the fixture
+    await expect(async () => {
+      const lines = await page.evaluate(async () => {
+        const r = await fetch("/api/fleet/beta?refresh=1", { credentials: "same-origin" });
+        const h = await r.json();
+        const src = h?.snapshot?.sources?.find((x: { kind: string; owner?: string }) => x.kind === "crontab" && x.owner === "zk");
+        return (src?.lines ?? []).map((l: { text: string }) => l.text).join("\n");
+      });
+      expect(lines).toContain("*/10 * * * *");
+    }).toPass({ timeout: 60_000, intervals: [5_000] });
+  }
+});
+
 test("a locked [REDACTED] row disables the full-file output, says which row and why; changes only still works", async ({ page }) => {
   await page.goto("/tasks?host=beta");
   await expect(page.getByTestId("builder")).toBeVisible();

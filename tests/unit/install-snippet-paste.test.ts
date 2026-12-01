@@ -147,11 +147,16 @@ describe("pasted into a real interactive shell", () => {
       for (const [name, text] of [
         ["the curated fixture (heredoc)", CURATED],
         ["CRLF, tabs, !, $, backticks, delimiter-like lines, no final newline (base64)", TRICKY],
+        // B3 review r3 #1: the READABLE heredoc form with the characters an
+        // interactive shell could expand (no CR, so no base64)
+        ["tabs, !, !!, !$, $, backticks, quotes, delimiter-like lines, no final newline (readable heredoc)", `${TRICKY.replace(/\r/g, "")} !! !$ "q" 'q'`],
       ] as const) {
         it(`y installs ${name} byte for byte; the new hash is printed; the shell survives`, () => {
           fs.writeFileSync(live, "0 1 * * * old-job\n");
           const doc = docFromText(text);
-          const r = paste(shell, installSnippet(doc, "hub", "zk", sha("0 1 * * * old-job\n")), "y");
+          const snippet = installSnippet(doc, "hub", "zk", sha("0 1 * * * old-job\n"));
+          expect(snippet.includes("base64 -d"), "payload form").toBe(needsEncoding(installFileText(doc)));
+          const r = paste(shell, snippet, "y");
           expect(r.status, r.out).toBe("0");
           const installed = fs.readFileSync(live);
           expect(installed.equals(Buffer.from(installFileText(doc))), r.out).toBe(true);
