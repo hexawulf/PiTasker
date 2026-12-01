@@ -21,6 +21,7 @@ import {
   editJobLine,
   editedRowText,
   isLineSchedule,
+  rowKindOf,
 } from "@/lib/builder";
 
 const FIXTURES = path.join(__dirname, "..", "fixtures");
@@ -120,6 +121,34 @@ describe("edit + revert is byte-identical (through the real edit path, B2 review
     expect(editJobLine("15 7 * * * /bin/x", { schedule: "@hourly" })).toBe("@hourly /bin/x");
     expect(editJobLine("not a job line", { schedule: "1 2 3 4 5" })).toBeNull();
   });
+});
+
+describe("composer round trip keeps the line (B2 review r5 #2)", () => {
+  it("nice on then off before a log redirect restores the loaded spacing", () => {
+    const line = "0 3 * * * /home/user/bin/backup   >> ~/logs/b.log 2>&1";
+    const doc = rowsFromLines([{ kind: "job", text: line }], true);
+    const row = doc.rows[0];
+    const { toggles, base } = readToggles(parseJobLine(row.text)!.command);
+    row.text = editedRowText(row, { command: applyToggles(base, { ...toggles, nice: true }) })!;
+    expect(row.text).toContain("nice");
+    const again = readToggles(parseJobLine(row.text)!.command);
+    row.text = editedRowText(row, { command: applyToggles(again.base, { ...again.toggles, nice: false }) })!;
+    expect(row.text).toBe(line);
+  });
+});
+
+describe("rowKindOf (B2 review r5 #4: a free-text row takes the kind of its text)", () => {
+  it.each([
+    ["", "blank"],
+    ["   ", "blank"],
+    ["# a note", "comment"],
+    ["# name: backup", "comment"],
+    ["* * * * * /home/user/bin/x", "job"],
+    ["# 0 3 * * * /home/user/bin/x", "job"],
+    ["MAILTO=\"\"", "env"],
+    ["PATH = /usr/bin:/bin", "env"],
+    ["not a crontab line", "comment"],
+  ])("%j → %s", (text, kind) => expect(rowKindOf(text)).toBe(kind));
 });
 
 describe("isLineSchedule (B2 review r4 M2: a sixth field must never reach the line)", () => {

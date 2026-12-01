@@ -153,9 +153,19 @@ export function editedRowText(row: Pick<BuilderRow, "text" | "original">, change
   const same = (a: string, b: string) => {
     const pa = parseJobLine(a);
     const pb = parseJobLine(b);
-    return !!pa && !!pb && pa.prefix === pb.prefix && pa.schedule.split(/\s+/).join(" ") === pb.schedule.split(/\s+/).join(" ") && pa.command.trim() === pb.command.trim();
+    // whitespace-insensitive: the composer re-spaces what it rewrites (e.g. before ">>", r5 #2)
+    const ws = (x: string) => x.trim().split(/\s+/).join(" ");
+    return !!pa && !!pb && pa.prefix === pb.prefix && ws(pa.schedule) === ws(pb.schedule) && ws(pa.command) === ws(pb.command);
   };
   return row.original !== undefined && same(next, row.original) ? row.original : next;
+}
+
+/** The kind a free-text line has: empty → blank, a job line (also `#`-disabled) → job, NAME=… → env, else comment. */
+export function rowKindOf(text: string): RowKind {
+  if (!text.replace(/\r$/, "").trim()) return "blank";
+  if (parseJobLine(text)) return "job";
+  if (/^\s*[A-Za-z_][A-Za-z0-9_]*\s*=/.test(text)) return "env";
+  return "comment";
 }
 
 /** A job's name: a `# name: X` comment directly above, else nameForJob. */

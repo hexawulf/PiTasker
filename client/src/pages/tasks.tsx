@@ -25,6 +25,7 @@ import {
   rowsFromDraft,
   rowsFromLegacy,
   rowsFromLines,
+  rowKindOf,
   rowName,
   serialize,
   type BuilderDoc,
@@ -273,17 +274,36 @@ export default function TasksPage() {
     }
   };
 
-  // a job's name lives in the # name: comment right above it (or gets one)
+  // A job's name lives in the # name: comment right above it (or gets one).
+  // Renaming and renaming back leaves the file as it was (B2 review r5 #1):
+  // a loaded name comment gets its loaded text back when its name does, and a
+  // comment this page inserted goes away when the name returns to the one the
+  // job gets without it. A locked comment is never edited (r5 #3).
   const setName = (i: number, name: string) => {
     const clean = name.replace(/\s+/g, " ").trim().slice(0, 100);
     const prev = rows[i - 1];
-    if (prev?.kind === "comment" && /^#\s*name:\s*/i.test(prev.text)) {
-      if (clean) patchRow(prev.id, nameComment(clean));
-      else setRows((rs) => rs.filter((_, j) => j !== i - 1));
-    } else if (clean) {
+    const isNameRow = prev?.kind === "comment" && /^#\s*name:\s*/i.test(prev.text);
+    const derived = rowName([rows[i]], 0); // the name without a # name: comment
+    if (isNameRow && prev.locked) {
+      toast({ title: "This name is locked", description: "The # name: line holds a redacted value. Edit it on the node itself." });
+      return;
+    }
+    if (isNameRow) {
+      const loadedName = prev.original !== undefined ? /^#\s*name:\s*(.*?)\s*$/i.exec(prev.original.replace(/\r$/, ""))?.[1] : undefined;
+      if (!clean || (prev.original === undefined && clean === derived)) setRows((rs) => rs.filter((r) => r.id !== prev.id));
+      else if (loadedName !== undefined && clean === loadedName.replace(/\s+/g, " ").trim()) patchRow(prev.id, prev.original!);
+      else patchRow(prev.id, nameComment(clean) + (prev.text.endsWith("\r") ? "\r" : ""));
+    } else if (clean && clean !== derived) {
       setRows((rs) => [...rs.slice(0, i), newRow("comment", nameComment(clean)), ...rs.slice(i)]);
     }
   };
+
+  // A free-text row (env, comment, blank, or a line cron can't parse) takes the
+  // kind its text has (r5 #4): emptied → blank (an empty comment would fail
+  // the draft schema and stop every autosave), a schedule → job (it gets a
+  // card, never hides as a "comment"), NAME=… → env, anything else → comment.
+  const setRowText = (r: BuilderRow, text: string) =>
+    setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, text, kind: rowKindOf(text), locked: text.includes(REDACTED_MARK) } : x)));
 
   // Edits keep the line's own layout (separators, trailing space, CRLF) and an
   // edit that undoes itself restores the loaded text byte for byte (r4 M1).
@@ -398,7 +418,7 @@ export default function TasksPage() {
                 onCommand={(cmd) => setCommand(r, cmd)}
                 onToggle={() => toggleEnabled(r)}
                 onCopy={copyToNode}
-                onRawText={(text) => patchRow(r.id, text)}
+                onRawText={(text) => setRowText(r, text)}
               />
             ) : (
               <div key={r.id} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-pi-border bg-pi-card px-2.5 py-1.5" data-testid={`${r.kind}-row`}>
@@ -410,7 +430,7 @@ export default function TasksPage() {
                     aria-label={`${r.kind} line`}
                     className="min-w-0 flex-1 bg-transparent font-mono text-xs"
                     value={r.text}
-                    onChange={(e) => patchRow(r.id, e.target.value)}
+                    onChange={(e) => setRowText(r, e.target.value)}
                     spellCheck={false}
                     autoComplete="off"
                     disabled={r.locked}

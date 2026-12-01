@@ -165,6 +165,28 @@ test("a six-field schedule never reaches the line (B2 r4 M2)", async ({ page }) 
   await expect(page.getByTestId("diff-identical")).toBeVisible();
 });
 
+test("renaming a job and renaming it back leaves the file as it was (B2 r5 #1)", async ({ page }) => {
+  const name = diskWatch(page).getByLabel("Job name");
+  await name.fill("disk-watchx");
+  await expect(page.getByTestId("diff")).toContainText("added: # name: disk-watchx");
+  // the card's name input now sits below the inserted comment; same card, same input
+  await page.locator('[data-testid="job-row"]:has(input[aria-label="Job name"][value="disk-watchx"])').getByLabel("Job name").fill("disk-watch");
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+  expect(await previewText(page)).toBe(LIVE.trim());
+});
+
+test("a free-text row takes the kind of its text (B2 r5 #4)", async ({ page }) => {
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  const row = page.getByTestId("comment-row").last();
+  await row.getByLabel("comment line").fill("");
+  // emptied: a blank row now (an empty comment would fail every autosave)
+  await expect(page.getByTestId("blank-row").last()).toBeVisible();
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await page.getByTestId("comment-row").last().getByLabel("comment line").fill("0 5 * * * /bin/true");
+  // a schedule typed into a comment becomes a job card, never a hidden live line
+  await expect(page.locator('[data-testid="job-row"]', { hasText: "0 5 * * *" })).toHaveCount(1);
+});
+
 test("a new blank crontab starts empty; the live file stays untouched", async ({ page }) => {
   await page.getByTestId("new-blank").click();
   await expect(page.getByText("No rows")).toBeVisible();
