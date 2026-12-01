@@ -31,6 +31,12 @@ your host.
     editable rows (jobs, env lines, comments, blank lines), or start a new
     blank one. An unchanged file round-trips byte for byte, and an edit
     rewrites only the part of the line you changed.
+  - Two views of the same rows. **Jobs** (the default) folds the leading
+    comments into one *File header* row, groups jobs under their
+    `# ── Section ──` comments, shows the comments above a job as its
+    description, and collapses each job to name · schedule · next run.
+    **All lines** is the flat row editor. The view is display only: the file
+    is the same either way.
   - Each job has a **When builder** (every N minutes, hourly, daily, weekly,
     monthly, yearly, or the raw fields) and a **command composer**. The
     composer has a script picker that shows each script's bin.git status,

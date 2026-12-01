@@ -35,7 +35,11 @@ async function login(page: Page) {
 
 async function check(page: Page, file: string) {
   await page.waitForLoadState("networkidle");
-  const text = await page.locator("body").innerText();
+  // the Builder's context line is "<owner>@<node> · …" (4.0.2): its owner is
+  // the Owner select's zk/root, not a login. Allowed ONLY with the shim's
+  // neutral host name, so a real host there still fails the check.
+  const shim = escape(process.env.PITASKER_SCREENSHOT_HOSTNAME ?? "\0");
+  const text = (await page.locator("body").innerText()).replace(new RegExp(`^(?:zk|root)@${shim}(?= · )`, "gm"), "");
   expect(text.match(FORBIDDEN)?.[0] ?? null, `${file}: real-looking identifier on the page`).toBeNull();
 }
 
