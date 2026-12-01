@@ -137,8 +137,9 @@ function subcommand(name: string, argv: readonly string[]): string {
 
 export const READ_ONLY_ARGV: Record<string, (argv: readonly string[]) => boolean> = {
   crontab: (a) => a.length === 1 && a[0] === "-l",
-  // a journal QUERY only: the mutators (vacuum, rotate, flush) are refused
-  journalctl: (a) => !a.some((x) => /^--?(vacuum|rotate|flush|setup-keys|sync|relinquish-var)/.test(x)),
+  // a journal QUERY only: every mutator is refused (vacuum, rotate, flush,
+  // setup-keys, sync, [smart-]relinquish-var, update-catalog — r3 minor 5)
+  journalctl: (a) => !a.some((x) => /^--?(vacuum|rotate|flush|setup-keys|sync|relinquish-var|smart-relinquish-var|update-catalog)/.test(x)),
   // list-timers (the schedule view) and show (timer unit properties) — both read-only queries
   systemctl: (a) => ["list-timers", "show"].includes(subcommand("systemctl", a)),
   timedatectl: (a) => a[0] === "show" && a.includes("Timezone"),

@@ -125,23 +125,53 @@ export default function TasksPage() {
   const patchRow = (id: number, text: string) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, text, locked: text.includes(REDACTED_MARK) } : r)));
 
   // ─── draft autosave (debounced) ───────────────────────────────────────────
+  // Each save carries its own node/owner, so a save that lands after a switch
+  // still goes to the draft it was made for. On success the draft query is set
+  // from what was saved (the PUT answers without the doc): later edits —
+  // including a revert to the live file — keep saving, and Discard and the
+  // stale banner see the draft that now exists (B2 review r3 M1).
+  type DraftSave = { host: string; owner: Owner; sig: string; body: { baseHash: string; doc: DraftResponse["doc"] } };
   const saveDraft = useMutation({
-    mutationFn: (d: BuilderDoc) => api<DraftResponse>("PUT", `/api/drafts/${hostId}/${owner}`, { baseHash, doc: { lines: d.rows.map((r) => ({ kind: r.kind, text: r.text })), trailingNewline: d.trailingNewline } }),
+    mutationFn: (v: DraftSave) => api<Omit<DraftResponse, "doc">>("PUT", `/api/drafts/${v.host}/${v.owner}`, v.body),
+    onSuccess: (res, v) => {
+      lastSaved.current = v.sig;
+      qc.setQueryData<DraftResponse>(["/api/drafts", v.host, v.owner], { ...res, doc: v.body.doc });
+    },
   });
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<DraftSave | null>(null);
+  const lastSaved = useRef<string | null>(null);
+  const flushSave = () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const p = pending.current;
+    pending.current = null;
+    if (p) saveDraft.mutate(p);
+  };
+  const dropPendingSave = () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    pending.current = null;
+  };
   const serialized = useMemo(() => (doc ? serialize(doc) : ""), [doc]);
   const pristine = doc && liveDoc ? serialized === liveText : blank ? rows.length === 0 : true;
   useEffect(() => {
     if (!doc || state?.key !== key || unknownHost) return;
     if (pristine && !draft.data) return; // nothing to save yet
+    const body = { baseHash, doc: { lines: doc.rows.map((r) => ({ kind: r.kind, text: r.text })), trailingNewline: doc.trailingNewline } };
+    const sig = `${hostId}/${owner}\0${JSON.stringify(body)}`;
+    if (sig === lastSaved.current) return; // already saved (also stops a save → cache update → save loop)
+    pending.current = { host: hostId, owner, sig, body };
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => saveDraft.mutate(doc), 800);
-    return () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-    };
-  }, [serialized, pristine, doc, state, key, unknownHost, draft.data]); // eslint-disable-line react-hooks/exhaustive-deps
+    saveTimer.current = setTimeout(flushSave, 800);
+  }, [serialized, pristine, doc, state, key, unknownHost, draft.data, baseHash]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A switch (node, owner, New blank) or leaving the page saves the pending
+  // edit at once instead of dropping it (r3 minor 6).
+  useEffect(() => () => flushSave(), [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const discardDraft = async () => {
+    // an edit still waiting for its autosave must not re-create what we discard
+    if (!blank) dropPendingSave();
     if (!blank) {
       // the explicit "Discard draft" button: the saved draft goes away
       try {
@@ -202,6 +232,13 @@ export default function TasksPage() {
 
   const copyToNode = async (i: number, targetHost: string, targetOwner: Owner) => {
     const row = rows[i];
+    if (!blank && targetHost === hostId && targetOwner === owner) {
+      // the open document IS that draft: append here, or the next autosave
+      // would overwrite the hub copy and drop the row (r3 minor 2)
+      setRows((rs) => [...rs, newRow(row.kind, row.text)]);
+      toast({ title: `Copied to the end of this draft (${targetHost}/${targetOwner})` });
+      return;
+    }
     // append, never replace: an existing draft keeps its rows, base hash and
     // trailing-newline; without one, the copy lands on the target's LIVE rows
     // (so nothing is lost), or is refused when they cannot be rebuilt (3.x).

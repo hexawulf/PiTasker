@@ -99,6 +99,46 @@ test("adding a job gives an editable card (one row = one line)", async ({ page }
   await expect(page.getByTestId("diff")).toContainText("added: 30 0 * * * /bin/true");
 });
 
+test("a revert after the first autosave is saved too: reload shows the live file (B2 r3 M1)", async ({ page }) => {
+  // no draft yet: the first autosave creates it
+  const job = page.locator('[data-testid="job-row"]', { hasText: "4 7 * * *" }).first();
+  await job.getByLabel("Minute").first().fill("30");
+  await expect(page.getByTestId("draft-status")).toContainText("Draft saved", { timeout: 10_000 });
+  // the draft exists now, in this session: Discard is offered without a reload
+  await expect(page.getByTestId("discard-draft")).toBeVisible();
+
+  // undo the edit: the pristine doc must still be saved over the draft
+  const saved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/api/drafts/") && r.ok());
+  const job30 = page.locator('[data-testid="job-row"]', { hasText: "30 7 * * *" }).first();
+  await job30.getByLabel("Minute").first().fill("4");
+  await saved;
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+
+  // reload: the saved draft is the live file again, not the undone edit
+  await page.reload();
+  await expect(page.getByTestId("builder")).toBeVisible();
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+  expect(await previewText(page)).toBe(LIVE.trim());
+  await page.getByTestId("discard-draft").click();
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+});
+
+test("copy to the open node and owner appends to this document (B2 r3 minor 2)", async ({ page }) => {
+  const job = page.locator('[data-testid="job-row"]', { hasText: "4 7 * * *" }).first();
+  await job.getByTestId("copy-target").selectOption("local/zk");
+  await job.getByRole("button", { name: "Copy", exact: true }).click();
+  await expect(toastText(page, /Copied to the end of this draft/)).toBeVisible();
+  // the copied line is in the open document (not lost to the next autosave)
+  await expect(page.getByTestId("diff").locator(".diff-add")).toHaveCount(1);
+  await expect(page.getByTestId("diff")).toContainText("added: 4 7 * * *");
+  await expect(page.getByTestId("draft-status")).toContainText("Draft saved", { timeout: 10_000 });
+  await page.reload();
+  await expect(page.getByTestId("builder")).toBeVisible();
+  await expect(page.getByTestId("diff").locator(".diff-add")).toHaveCount(1);
+  await page.getByTestId("discard-draft").click();
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+});
+
 test("a new blank crontab starts empty; the live file stays untouched", async ({ page }) => {
   await page.getByTestId("new-blank").click();
   await expect(page.getByText("No rows")).toBeVisible();

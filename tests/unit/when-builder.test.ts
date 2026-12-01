@@ -26,8 +26,14 @@ describe("buildWhen (the plan's table)", () => {
     [{ mode: "weekly", days: [0, 6], hour: 8, minute: 0 }, "0 8 * * 0,6"],
     [{ mode: "monthly", days: [1], hour: 3, minute: 0 }, "0 3 1 * *"],
     [{ mode: "monthly", days: [1, 15], hour: 3, minute: 0 }, "0 3 1,15 * *"],
+    // r3 minor 4: unsorted / repeated days are written sorted and deduped, so they read back as Monthly
+    [{ mode: "monthly", days: [20, 15, 15], hour: 3, minute: 0 }, "0 3 15,20 * *"],
     [{ mode: "yearly", month: 1, day: 1, hour: 0, minute: 0 }, "0 0 1 1 *"],
   ] as [WhenState, string][])("builds %j → %s", (state, expr) => expect(buildWhen(state)).toBe(expr));
+
+  it("a monthly schedule built from unsorted days reads back as monthly (r3 minor 4)", () => {
+    expect(readWhen(buildWhen({ mode: "monthly", days: [20, 15], hour: 3, minute: 0 })!).mode).toBe("monthly");
+  });
 
   it("daily with different minutes writes nothing (the UI asks for one line per time)", () => {
     expect(buildWhen({ mode: "daily", times: [{ hour: 7, minute: 15 }, { hour: 19, minute: 0 }] })).toBeNull();

@@ -67,7 +67,7 @@ export default function LoginPage() {
       const { signInWithGooglePopup } = await loadFirebase();
       const idToken = await signInWithGooglePopup(firebase);
       await firebaseLogin(idToken);
-      setLocation("/fleet");
+      setLocation("/tasks"); // the 4.0 home tab (TABS[0]); r3 minor 1
     } catch (err: unknown) {
       let errorMessage = "Google sign-in failed";
       if (err instanceof Error) {
@@ -92,7 +92,7 @@ export default function LoginPage() {
     setError(null);
     try {
       await login(username, password);
-      setLocation("/fleet");
+      setLocation("/tasks"); // the 4.0 home tab (TABS[0]); r3 minor 1
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

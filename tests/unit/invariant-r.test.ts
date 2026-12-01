@@ -121,4 +121,11 @@ describe("the read-only exec helper refuses anything but its allowlist", () => {
     expect(READ_ONLY_ARGV.timedatectl(["show", "-p", "Timezone", "--value"])).toBe(true);
     expect(READ_ONLY_ARGV.timedatectl(["set-timezone", "UTC"])).toBe(false);
   });
+
+  it("journalctl: queries pass, every mutator is refused (B2 r3 minor 5)", () => {
+    expect(READ_ONLY_ARGV.journalctl(["-o", "short-unix", "--since", "-2 days", "-t", "CRON"])).toBe(true);
+    for (const m of ["--vacuum-time=1d", "--vacuum-size=1M", "--rotate", "--flush", "--setup-keys", "--sync", "--relinquish-var", "--smart-relinquish-var", "--update-catalog"]) {
+      expect(READ_ONLY_ARGV.journalctl(["-o", "short-unix", m])).toBe(false);
+    }
+  });
 });

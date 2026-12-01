@@ -102,7 +102,7 @@ export function buildWhen(s: WhenState): string | null {
     case "weekly":
       return s.days.length ? `${s.minute} ${s.hour} * * ${fieldList(s.days)}` : null;
     case "monthly":
-      return s.days.length ? `${s.minute} ${s.hour} ${s.days.join(",")} * *` : null;
+      return s.days.length ? `${s.minute} ${s.hour} ${uniqSorted(s.days).join(",")} * *` : null; // sorted + deduped, so it reads back as Monthly (r3 minor 4)
     case "yearly":
       return `${s.minute} ${s.hour} ${s.day} ${s.month} *`;
     case "advanced":
