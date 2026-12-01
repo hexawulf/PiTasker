@@ -49,6 +49,12 @@ describe("the suite-wide crontab spy (tests/setup/crontab-spy.ts)", () => {
 });
 
 describe("static scan: server/ stays read-only", () => {
+  it("the helper uses the child_process DEFAULT import (the spy can only patch that shape)", () => {
+    const helper = fs.readFileSync(path.join(serverDir, "fleet", "tools.ts"), "utf8");
+    expect(helper).toContain('import cp from "child_process"');
+    expect(helper).not.toMatch(/import\s*\{[^}]*\}\s*from\s*["']child_process["']/); // named bindings would silently bypass tests/setup/crontab-spy.ts
+  });
+
   it("child_process is imported only by the read-only exec helper", () => {
     const offenders: string[] = [];
     for (const file of walk(serverDir)) {

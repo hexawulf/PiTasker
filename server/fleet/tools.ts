@@ -108,24 +108,41 @@ export type RunOpts = { timeoutMs?: number; maxBytes?: number; env?: NodeJS.Proc
  * Invariant R, enforced at the only exec point: every program server code may
  * run, and the only argv it may be given. `crontab` may ONLY list; `systemctl`
  * may only list timers; `git` may only read ls-files/status/rev-parse (the
- * collector and scriptCheck prefix their own flags, so the subcommand is the
- * first non-flag argument). Anything else — or a new program — is refused here,
+ * callers prefix their own flags, and FLAGS_WITH_VALUE keeps the parser from
+ * mistaking a flag's value for the subcommand). Anything else — or a new program — is refused here,
  * before anything is spawned. The guard test in tests/unit/invariant-r.test.ts
  * fails on any server module that imports child_process directly.
  */
+/**
+ * Flags that take a separate value (so the value must not be mistaken for the
+ * subcommand). Anything not listed here is treated as a valueless flag.
+ */
+const FLAGS_WITH_VALUE: Record<string, Set<string>> = {
+  systemctl: new Set(["-p", "-t", "-H", "--host"]),
+  git: new Set(["-C", "--git-dir", "--work-tree"]),
+};
+
+/** The subcommand: the first argument that is neither a flag nor a known flag's value. */
+function subcommand(name: string, argv: readonly string[]): string {
+  const valueFlags = FLAGS_WITH_VALUE[name] ?? new Set();
+  let i = 0;
+  while (i < argv.length) {
+    const a = argv[i];
+    if (valueFlags.has(a)) i += 2;
+    else if (a.startsWith("-")) i += 1;
+    else return a;
+  }
+  return "";
+}
+
 export const READ_ONLY_ARGV: Record<string, (argv: readonly string[]) => boolean> = {
   crontab: (a) => a.length === 1 && a[0] === "-l",
-  journalctl: () => true, // a read-only journal query
+  // a journal QUERY only: the mutators (vacuum, rotate, flush) are refused
+  journalctl: (a) => !a.some((x) => /^--?(vacuum|rotate|flush)/.test(x)),
   // list-timers (the schedule view) and show (timer unit properties) — both read-only queries
-  systemctl: (a) => ["list-timers", "show"].includes(a.find((x) => !x.startsWith("-")) ?? ""),
+  systemctl: (a) => ["list-timers", "show"].includes(subcommand("systemctl", a)),
   timedatectl: (a) => a[0] === "show" && a.includes("Timezone"),
-  git: (a) => {
-    // Skip flags; "-C <dir>" takes a value, so the first bare word is the subcommand.
-    let i = 0;
-    while (i < a.length && a[i].startsWith("-")) i += a[i] === "-C" ? 2 : 1;
-    const sub = a[i];
-    return sub === "ls-files" || sub === "status" || sub === "rev-parse";
-  },
+  git: (a) => ["ls-files", "status", "rev-parse"].includes(subcommand("git", a)),
 };
 
 /** execFile(name, argv) → stdout. Rejects with ToolError (exit code + first stderr line). */

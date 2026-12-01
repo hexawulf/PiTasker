@@ -30,7 +30,7 @@ const FEATURES = [
   {
     icon: FileDiff,
     title: "A diff before you install",
-    text: "The Builder shows the generated crontab and the diff against the live one. You download it, review it and install it yourself; a hash check refuses if the crontab changed meanwhile.",
+    text: "The Builder shows the generated crontab and the diff against the live one. You review it and install it yourself.",
   },
   {
     icon: ShieldCheck,
@@ -40,12 +40,7 @@ const FEATURES = [
   {
     icon: CalendarClock,
     title: "Readable schedules",
-    text: "“every 5 min”, “weekdays 06:30”, the next three runs in the host's time zone, and the same plain English for the schedules already in your fleet.",
-  },
-  {
-    icon: CalendarClock,
-    title: "Readable schedules",
-    text: "“every 5 min”, “weekdays 06:30”, the next three runs in the host's time zone, and an editor with presets and live validation.",
+    text: "“every 5 min”, “weekdays 06:30”, the next three runs in the host's time zone — and the Builder writes the cron line for you.",
   },
   {
     icon: Network,

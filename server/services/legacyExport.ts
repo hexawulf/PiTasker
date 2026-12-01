@@ -35,7 +35,7 @@ export async function exportLegacyTasks(now = new Date()): Promise<string | null
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const file = path.join(dir, `legacy-tasks-${ts}.json`);
     // redact the free-text columns the same way the live views do
-    const safeTasks = tasks.map((t) => ({ ...t, output: t.output === null ? null : redact(t.output) }));
+    const safeTasks = tasks.map((t) => ({ ...t, command: redact(t.command), output: t.output === null ? null : redact(t.output) }));
     const safeRuns = runs.map((r) => ({
       ...r,
       stdout: r.stdout === null ? null : redact(r.stdout),
