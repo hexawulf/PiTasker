@@ -1,0 +1,165 @@
+// The install snippet as the operator uses it (4.0 B3): pasted into a REAL
+// interactive shell on a pseudo-terminal (tests/setup/paste-in-tty.py), then
+// answered at its y/N prompt. Runs against the FAKE crontab only
+// (tests/fakes/crontab first on PATH, FAKE_CRONTAB_FILE in a temp dir) with
+// a scratch HOME — never the real crontab, never the real home.
+//
+// What a pipe-fed `bash snippet.sh` cannot show, and these do:
+// - the operator's shell survives every outcome (`set -eu` and `exit` end
+//   the snippet's own sh, never the terminal);
+// - the answer comes from the terminal, not from the next pasted line;
+// - the installed file is byte-exact even for CRLF, tabs, `!`, `$`,
+//   backticks and a file without a final newline (a tty turns CR into a
+//   newline, so such text is carried base64-encoded).
+import { execFileSync, spawnSync } from "child_process";
+import { createHash } from "crypto";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { newRow, rowKindOf, type BuilderDoc, type RowKind } from "@/lib/builder";
+import { installFileText, installSnippet, installSnippetScript, needsEncoding } from "@/lib/output";
+
+const ROOT = path.resolve(import.meta.dirname, "..", "..");
+const PASTE = path.join(ROOT, "tests", "setup", "paste-in-tty.py");
+const FAKES = path.join(ROOT, "tests", "fakes");
+const CURATED = fs.readFileSync(path.join(ROOT, "tests", "fixtures", "crontab.curated"), "utf8");
+const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
+const has = (cmd: string) => spawnSync("sh", ["-c", `command -v ${cmd}`]).status === 0;
+
+function docFromText(text: string): BuilderDoc {
+  if (text === "") return { rows: [], trailingNewline: true };
+  const trailingNewline = text.endsWith("\n");
+  const body = trailingNewline ? text.slice(0, -1) : text;
+  return { rows: body.split("\n").map((t) => newRow(rowKindOf(t) as RowKind, t)), trailingNewline };
+}
+
+// what a real crontab can hold that a paste could break
+const TRICKY = [
+  "SHELL=/bin/bash",
+  "# name: tricky",
+  '0 * * * * [ ! -f /tmp/x ] && echo !hist "$HOME" `date +%F` # trailing comment',
+  "5 4 * * *\tcmd\twith\ttabs\r",
+  "PITASKER_CRONTAB_EOF1",
+  "PITASKER_INSTALL_EOF1",
+  "10 1 * * * no-final-newline",
+].join("\n");
+
+let dir = "";
+let live = "";
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "pitasker-paste-"));
+  fs.mkdirSync(path.join(dir, "home"));
+  live = path.join(dir, "crontab");
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+/** Paste the snippet into `shell` and answer; returns the output and the
+ * snippet's exit status ("dead" if the operator's shell did not survive). */
+function paste(shell: "bash" | "zsh", snippet: string, answer: string) {
+  const file = path.join(dir, "snippet.txt");
+  fs.writeFileSync(file, snippet);
+  const r = spawnSync("python3", [PASTE, shell, file, answer], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...process.env, PATH: `${FAKES}:${process.env.PATH ?? ""}`, HOME: path.join(dir, "home"), FAKE_CRONTAB_FILE: live },
+  });
+  const status = /STATUS=(\d+|dead)\s*$/.exec(r.stdout)?.[1];
+  return { out: r.stdout, status };
+}
+
+const backups = () => (fs.existsSync(path.join(dir, "home", "backups")) ? fs.readdirSync(path.join(dir, "home", "backups")) : []);
+
+describe("the snippet's sh script", () => {
+  it("is shellcheck-clean POSIX sh at -S warning (both owners, both payload forms, with and without a base hash)", () => {
+    for (const text of [CURATED, TRICKY]) {
+      for (const owner of ["zk", "root"] as const) {
+        for (const base of ["ab12", ""]) {
+          const file = path.join(dir, `s-${owner}.sh`);
+          fs.writeFileSync(file, installSnippetScript(docFromText(text), "hub", owner, base));
+          const r = spawnSync("shellcheck", ["-S", "warning", "--shell=sh", file], { encoding: "utf8" });
+          expect(r.status, `${owner}/${base || "blank"}: ${r.stdout}${r.stderr}`).toBe(0);
+        }
+      }
+    }
+  });
+
+  it("is ONE `sh <<'…'` command, so a paste can never run a line in the operator's shell", () => {
+    const snippet = installSnippet(docFromText(CURATED), "hub", "zk", "ab12");
+    const lines = snippet.split("\n");
+    expect(lines[0]).toBe("sh <<'PITASKER_INSTALL_EOF1'");
+    expect(lines.at(-2)).toBe("PITASKER_INSTALL_EOF1");
+    expect(lines.at(-1)).toBe("");
+    // the delimiter line appears exactly once: nothing ends the block early
+    expect(lines.filter((l) => l === "PITASKER_INSTALL_EOF1")).toHaveLength(1);
+    expect(snippet).toContain("read -r answer </dev/tty");
+  });
+
+  it("carries text a paste would change (CR, other control characters) base64-encoded; plain text stays a readable heredoc", () => {
+    expect(needsEncoding(CURATED)).toBe(false);
+    expect(needsEncoding("a\tb\n")).toBe(false);
+    expect(needsEncoding("a\r\n")).toBe(true);
+    expect(needsEncoding("a\u001b[0m\n")).toBe(true);
+    expect(installSnippet(docFromText(CURATED), "hub", "zk", "ab12")).not.toContain("base64 -d");
+    const tricky = installSnippet(docFromText(TRICKY), "hub", "zk", "ab12");
+    expect(tricky).toContain("base64 -d >\"$tmp\" <<'PITASKER_CRONTAB_EOF");
+    // base64 lines can never equal a delimiter; a readable heredoc dodges
+    // the text's own lines for both delimiters
+    expect(tricky.split("\n")[0]).toBe("sh <<'PITASKER_INSTALL_EOF1'");
+    const plain = installSnippet(docFromText(TRICKY.replace(/\r/g, "")), "hub", "zk", "ab12");
+    expect(plain.split("\n")[0]).toBe("sh <<'PITASKER_INSTALL_EOF2'");
+    expect(plain).toContain("cat >\"$tmp\" <<'PITASKER_CRONTAB_EOF2'");
+  });
+
+  it("the base64 payload decodes to the exact install text", () => {
+    const script = installSnippetScript(docFromText(TRICKY), "hub", "zk", "ab12");
+    const m = /base64 -d >"\$tmp" <<'(\w+)'\n([\s\S]*?)\n\1\n/.exec(script);
+    expect(m).not.toBeNull();
+    const decoded = execFileSync("base64", ["-d"], { input: `${m![2]}\n` });
+    expect(decoded.equals(Buffer.from(installFileText(docFromText(TRICKY))))).toBe(true);
+  });
+});
+
+const shells = (["bash", "zsh"] as const).filter((s) => s === "bash" || has("zsh"));
+describe.skipIf(!has("python3"))("pasted into a real interactive shell", () => {
+  for (const shell of shells) {
+    describe(shell, () => {
+      for (const [name, text] of [
+        ["the curated fixture (heredoc)", CURATED],
+        ["CRLF, tabs, !, $, backticks, delimiter-like lines, no final newline (base64)", TRICKY],
+      ] as const) {
+        it(`y installs ${name} byte for byte; the new hash is printed; the shell survives`, () => {
+          fs.writeFileSync(live, "0 1 * * * old-job\n");
+          const doc = docFromText(text);
+          const r = paste(shell, installSnippet(doc, "hub", "zk", sha("0 1 * * * old-job\n")), "y");
+          expect(r.status, r.out).toBe("0");
+          const installed = fs.readFileSync(live);
+          expect(installed.equals(Buffer.from(installFileText(doc))), r.out).toBe(true);
+          // the verify loop's generated hash is what the node now hashes to
+          expect(r.out).toContain(`Installed. The new crontab hash is:\n${sha(installFileText(doc))}`);
+          expect(backups()).toHaveLength(1);
+          expect(fs.readFileSync(path.join(dir, "home", "backups", backups()[0]), "utf8")).toBe("0 1 * * * old-job\n");
+        });
+      }
+
+      it("n installs nothing, keeps the backup, and the shell survives", () => {
+        fs.writeFileSync(live, "0 1 * * * old-job\n");
+        const r = paste(shell, installSnippet(docFromText(CURATED), "hub", "zk", sha("0 1 * * * old-job\n")), "n");
+        expect(r.status, r.out).toBe("0");
+        expect(r.out).toContain("Not installed. The backup stays:");
+        expect(fs.readFileSync(live, "utf8")).toBe("0 1 * * * old-job\n");
+        expect(backups()).toHaveLength(1);
+      });
+
+      it("a base-hash mismatch refuses before asking: nothing installed, no backup, exit 1, the shell survives", () => {
+        fs.writeFileSync(live, "0 1 * * * changed-out-of-band\n");
+        const r = paste(shell, installSnippet(docFromText(CURATED), "hub", "zk", sha("0 1 * * * old-job\n")), "y");
+        expect(r.status, r.out).toBe("1");
+        expect(r.out).toContain("REFUSING to install: the live crontab changed since this was built.");
+        expect(r.out).not.toMatch(/^Install this crontab\?/m);
+        expect(fs.readFileSync(live, "utf8")).toBe("0 1 * * * changed-out-of-band\n");
+        expect(backups()).toHaveLength(0);
+      });
+    });
+  }
+});

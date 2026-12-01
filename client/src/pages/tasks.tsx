@@ -33,7 +33,9 @@ import {
   type BuilderRow,
   type RowKind,
 } from "@/lib/builder";
+import { installFileText, lockedRows, sha256Hex, withoutHeader } from "@/lib/output";
 import { CommandComposer, scriptOptions } from "@/components/command-composer";
+import { BuilderOutput } from "@/components/builder-output";
 import { NodeSelector, useFleet } from "@/components/node-selector";
 import { DiffDiagram } from "@/components/diff-dialog";
 import { WhenBuilder } from "@/components/when-builder";
@@ -197,6 +199,69 @@ export default function TasksPage() {
     setBlank(false);
     resetDoc();
   };
+
+  // ─── verify loop (B3): waiting for install / Installed ✓ ──────────────────
+  // A draft is OPEN when the node's crontab could match it (4.0 lines). The
+  // draft's generated file — exactly what the snippet installs — is hashed
+  // and compared with the node's snapshot hash on every fleet refetch:
+  //   - differs        → "waiting for install"
+  //   - matches, and the draft was NOT loaded from that same hash → the
+  //     operator installed it (or the node moved to it out of band):
+  //     "Installed ✓", and the draft is closed (deleted) so the live file
+  //     is the source of truth again.
+  //   - matches and the draft was loaded from it → the draft never differed
+  //     (a revert): nothing to install, nothing to close.
+  const [installState, setInstallState] = useState<{ text: string; hash: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const text = installFileText(doc);
+    sha256Hex(text)
+      .then((hash) => live && setInstallState({ text, hash }))
+      .catch(() => live && setInstallState(null));
+    return () => {
+      live = false;
+    };
+  }, [doc]);
+  const liveHash = !blank && hasLines ? source?.hash : undefined;
+  // only trust the hash while it is the hash of THIS doc's text (the digest
+  // is async: a draft loading right after the live rows would otherwise
+  // compare the live hash against itself and look "installed")
+  const generatedText = installFileText(doc);
+  const installHash = installState?.text === generatedText ? installState.hash : null;
+  const draftOpen = !blank && !!draft.data && !!liveHash && installHash !== null;
+
+  // installed = the node holds exactly what the snippet installs (hash), or
+  // the same text: under PiTasker's header comment (the downloaded file; its
+  // time differs per download, so only the text can be compared), or with
+  // its locked rows redacted alike (changes-only applied by hand: the hub
+  // never has the real value, so the hash cannot match)
+  const matchesLive = installHash === liveHash || (hasLines && withoutHeader(liveText) === generatedText);
+  const installDone = draftOpen && matchesLive && baseHash !== liveHash;
+  const waitingForInstall = draftOpen && !matchesLive;
+  const [installedFor, setInstalledFor] = useState<string | null>(null);
+  const closedDrafts = useRef(new Set<string>());
+  useEffect(() => {
+    if (!installDone || closedDrafts.current.has(key)) return;
+    closedDrafts.current.add(key);
+    setInstalledFor(key);
+    // close the draft: the node now IS this content
+    dropPendingSave();
+    void (async () => {
+      try {
+        await api("DELETE", `/api/drafts/${hostId}/${owner}`);
+      } catch {
+        /* already gone */
+      }
+      qc.setQueryData(["/api/drafts", hostId, owner], null);
+    })();
+  }, [installDone, key]); // eslint-disable-line react-hooks/exhaustive-deps -- runs once per key (closedDrafts guards it); hostId/owner/qc are stable for the key
+  const installVerified = installedFor === key;
+  // poll the fleet while a draft waits for its install to land
+  useEffect(() => {
+    if (!waitingForInstall) return;
+    const t = setInterval(() => void fleet.refetch(), 20_000);
+    return () => clearInterval(t);
+  }, [waitingForInstall]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── row helpers ──────────────────────────────────────────────────────────
   const scripts: ScriptInfo[] = useMemo(() => scriptOptions((host?.snapshot?.sources ?? []).flatMap((s) => (s.kind === "crontab" || s.kind === "etc-crontab" || s.kind === "cron.d" ? s.entries : []))), [host]);
@@ -432,7 +497,7 @@ export default function TasksPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,38%)]">
         {/* ── Rows ── */}
         <div className="space-y-2">
-          {rows.length === 0 && <p className="rounded-xl border border-dashed border-pi-border p-6 text-center text-sm text-pi-text-muted">No rows. Add one below — the output step (download / copy / install snippet) comes with the next release step, and a file with redacted rows will need its changes-only output.</p>}
+          {rows.length === 0 && <p className="rounded-xl border border-dashed border-pi-border p-6 text-center text-sm text-pi-text-muted">No rows yet. Add a job below — or take the output on the right when you are done. A file with redacted (locked) rows only gets the changes-only output.</p>}
           {rows.map((r, i) =>
             r.kind === "job" ? (
               <JobCard
@@ -517,9 +582,19 @@ export default function TasksPage() {
               <DiffDiagram before={blank ? "" : liveText} after={serialized} />
             )}
           </div>
-          <p className="text-xs text-pi-text-muted">
-            PiTasker never installs anything. The output (download, copy, install snippet) lands with 4.0's next step — the crontab stays read-only (Invariant R).
-          </p>
+          <BuilderOutput
+            doc={doc}
+            liveText={liveText}
+            baseHash={baseHash}
+            nodeId={hostId}
+            owner={owner}
+            hasLines={hasLines}
+            hasSource={!!source}
+            lockedLineNos={lockedRows(doc.rows)}
+            waiting={waitingForInstall && !installVerified}
+            installed={installVerified}
+          />
+          <p className="text-xs text-pi-text-muted">PiTasker never installs anything — Invariant R. The crontab stays read-only; you install the output yourself.</p>
         </div>
       </div>
     </section>
