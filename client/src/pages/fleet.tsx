@@ -212,12 +212,20 @@ export function HostSection({ host, rows, hubTz, filtered }: { host: FleetHost; 
   return (
     <section className={cn("rounded-xl border border-pi-border bg-pi-dark", down && "border-dashed")} aria-labelledby={`fleet-${host.id}`} data-testid="host-section" data-host={host.id}>
       <h3 id={`fleet-${host.id}`}>
-        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full flex-wrap items-center gap-2 rounded-t-xl bg-pi-card px-4 py-3 text-left">
-          <ChevronDown className={cn("h-4 w-4 transition-transform", !open && "-rotate-90")} aria-hidden />
-          <span className="font-semibold">{host.label}</span>
-          <span className="text-sm text-pi-text-muted">
-            {rows.length} job{rows.length === 1 ? "" : "s"} · {host.tz ?? ""}
-          </span>
+        <div className="flex w-full flex-wrap items-center gap-2 rounded-t-xl bg-pi-card px-4 py-3">
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left">
+            <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform", !open && "-rotate-90")} aria-hidden />
+            <span className="font-semibold">{host.label}</span>
+            <span className="text-sm text-pi-text-muted">
+              {rows.length} job{rows.length === 1 ? "" : "s"} · {host.tz ?? ""}
+            </span>
+            {down && (
+              <span className={cn(pill, "border border-pi-error text-pi-error")}>
+                {STATUS[host.status].label}
+                {host.asOf ? ` · as of ${formatDateTime(host.asOf)}` : " · no data"}
+              </span>
+            )}
+          </button>
           {crontabOwners.map((o) => (
             <Link
               key={o}
@@ -228,13 +236,7 @@ export function HostSection({ host, rows, hubTz, filtered }: { host: FleetHost; 
               <PenLine className="h-3 w-3" aria-hidden /> {o} crontab → Builder
             </Link>
           ))}
-          {down && (
-            <span className={cn(pill, "border border-pi-error text-pi-error")}>
-              {STATUS[host.status].label}
-              {host.asOf ? ` · as of ${formatDateTime(host.asOf)}` : " · no data"}
-            </span>
-          )}
-        </button>
+        </div>
       </h3>
       {open && (
         <div className="space-y-3 p-3">

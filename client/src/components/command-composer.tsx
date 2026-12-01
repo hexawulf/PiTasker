@@ -4,7 +4,7 @@
 // for the log redirect, flock, the kuma push, nice/ionice and timeout.
 // The line text stays the source of truth: readToggles splits it, applyToggles
 // writes it back, so nothing is rebuilt from anything else.
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { AlertTriangle, Check, FileWarning } from "lucide-react";
 import type { ScriptInfo } from "@shared/fleet";
 import { applyToggles, defaultLogFile, readToggles, type CommandToggles } from "@/lib/builder";
@@ -47,6 +47,7 @@ export function CommandComposer({
   const { toggles, base } = useMemo(() => readToggles(command), [command]);
   const [freeText, setFreeText] = useState(false);
   const picked = scripts.find((s) => s.path === base || base.startsWith(`${s.path} `)) ?? null;
+  const pickerId = useId();
   const set = (patch: Partial<CommandToggles>) => onChange(applyToggles(base, { ...toggles, ...patch }));
 
   const setBase = (newBase: string) => onChange(applyToggles(newBase.trim(), toggles));
@@ -68,8 +69,9 @@ export function CommandComposer({
       {!freeText && scripts.length > 0 && (
         <>
           <div>
-            <label className="mb-1 block text-xs text-pi-text-muted">Script</label>
+            <label htmlFor={pickerId} className="mb-1 block text-xs text-pi-text-muted">Script</label>
             <select
+              id={pickerId}
               className={selectCls}
               value={picked?.path ?? ""}
               onChange={(e) => {

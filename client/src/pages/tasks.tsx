@@ -332,10 +332,10 @@ export default function TasksPage() {
         <div className="space-y-3 lg:sticky lg:top-4 lg:self-start">
           <div>
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-pi-text-muted">Preview — the generated crontab</h3>
-            <pre className="max-h-72 overflow-auto rounded-md border border-pi-border bg-pi-darker p-2 font-mono text-xs leading-5" data-testid="builder-preview">
+            <pre tabIndex={0} role="region" aria-label="The generated crontab" className="max-h-72 overflow-auto rounded-md border border-pi-border bg-pi-darker p-2 font-mono text-xs leading-5" data-testid="builder-preview">
               {serialized.split("\n").map((line, i) => (
                 <div key={i} className={cn(line.startsWith("#") && "text-pi-text-muted", /^\S+\s+\S+\s+\S+\s+\S+\s+\S+\s/.test(line) && !line.startsWith("#") && "text-pi-accent-text")}>
-                  {line || " "}
+                  {line || "\u00A0"}
                 </div>
               ))}
             </pre>

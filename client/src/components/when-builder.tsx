@@ -301,8 +301,8 @@ export function WhenBuilder({
             <p className="mt-1 text-pi-text-muted">{describeCron(value)}</p>
             {runs.length > 0 && (
               <p className="mt-1 text-pi-text-muted">
-                Next: {runs.map((r) => formatRunTime(r, timeZone)).join(" · ")} <span className="text-pi-text-muted/70">({timeZone})</span>
-                {browserTz !== timeZone && runs[0] && <span className="text-pi-text-muted/70"> · your browser: {formatRunTime(runs[0], browserTz)} ({browserTz})</span>}
+                Next: {runs.map((r) => formatRunTime(r, timeZone)).join(" · ")} <span className="text-pi-text-muted">({timeZone})</span>
+                {browserTz !== timeZone && runs[0] && <span className="text-pi-text-muted"> · your browser: {formatRunTime(runs[0], browserTz)} ({browserTz})</span>}
               </p>
             )}
           </>
