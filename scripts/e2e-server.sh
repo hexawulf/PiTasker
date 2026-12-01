@@ -115,7 +115,8 @@ mapfile -t HUB_FLEET < <(fixture_env alpha | grep -Ev '^(FAKE_CRONTAB_FILE|PITAS
 # README screenshots: a neutral host name for the hub (tests/screenshots/hostname-shim.cjs)
 SHIM=()
 if [ -n "${PITASKER_SCREENSHOT_HOSTNAME:-}" ]; then
-  SHIM=(NODE_OPTIONS="--require $ROOT/tests/screenshots/hostname-shim.cjs" PITASKER_SCREENSHOT_HOSTNAME="$PITASKER_SCREENSHOT_HOSTNAME")
+  # quoted for NODE_OPTIONS, so a clone path with a space works (4.0.2)
+  SHIM=(NODE_OPTIONS="--require \"$ROOT/tests/screenshots/hostname-shim.cjs\"" PITASKER_SCREENSHOT_HOSTNAME="$PITASKER_SCREENSHOT_HOSTNAME")
 fi
 echo "serving dist-e2e on :$PORT (fake crontab: $E2E/crontab; fleet agents on :5028/:5029)"
 env "${SHIM[@]}" PATH="$E2E/fake-bin:$PATH" FAKE_CRONTAB_FILE="$E2E/crontab" FAKE_CRONTAB_LOG="$E2E/crontab.log" \

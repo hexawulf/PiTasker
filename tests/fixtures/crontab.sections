@@ -1,0 +1,33 @@
+# ==============================================================
+# node-a — user crontab (hub)
+# Owner: ops · every script lives in ~/bin (bin.git)
+# Audited: 2026-11-30 — 9 jobs, 2 disabled
+# ==============================================================
+
+SHELL=/bin/bash
+PATH=/home/user/bin:/usr/local/bin:/usr/bin:/bin
+MAILTO=""
+
+# ── Monitoring ──────────────────────────────────────────────
+# Poll the status page every five minutes.
+*/5 * * * * /home/user/bin/status-poll >> /home/user/logs/status-poll.log 2>&1
+# Disk usage watch; alerts above 90 %.
+# name: disk watch
+*/15  *  * * *   /home/user/bin/disk-watch --quiet >> /home/user/logs/disk-watch.log 2>&1
+
+# a free-standing note in the section
+
+0 * * * * /home/user/bin/hourly-ping >> /home/user/logs/ping.log 2>&1
+
+# ── Backups ─────────────────────────────────────────────────
+# Nightly database dump, kept 14 days.
+# Restore: see the runbook.
+4 7 * * * /home/user/bin/pg-backup app >> /home/user/logs/pg-backup.log 2>&1
+#0 4 * * 0 /home/user/bin/weekly-legacy
+# ------------------------------------------------------------
+# DISABLED 2026-08-01 (moved to node-b): */10 * * * * /home/user/bin/old-sync
+
+# ── Housekeeping —
+@daily /home/user/bin/rotate-reports >> /home/user/logs/rotate.log 2>&1
+30 2 1 * * /home/user/bin/monthly	>> /home/user/logs/monthly.log 2>&1   
+# trailing comment at the end

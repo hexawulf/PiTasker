@@ -108,30 +108,42 @@ export type RunOpts = { timeoutMs?: number; maxBytes?: number; env?: NodeJS.Proc
  * Invariant R, enforced at the only exec point: every program server code may
  * run, and the only argv it may be given. `crontab` may ONLY list; `systemctl`
  * may only list timers; `git` may only read ls-files/status/rev-parse (the
- * callers prefix their own flags, and FLAGS_WITH_VALUE keeps the parser from
- * mistaking a flag's value for the subcommand). Anything else — or a new program — is refused here,
+ * callers prefix their own flags; PRE_FLAGS lists the only flags allowed before
+ * the subcommand). Anything else — or a new program — is refused here,
  * before anything is spawned. The guard test in tests/unit/invariant-r.test.ts
  * fails on any server module that imports child_process directly.
  */
 /**
- * Flags that take a separate value (so the value must not be mistaken for the
- * subcommand). Anything not listed here is treated as a valueless flag.
+ * The only flags allowed BEFORE the subcommand, fail closed (4.0.2; FINAL
+ * review minor 1). A flag that takes a separate value hides that value from
+ * the subcommand search, so an unknown flag cannot be assumed valueless:
+ * `systemctl --message show reboot` would read as `show`. Any flag before the
+ * subcommand that is not listed here refuses the call. `--flag=value` is
+ * allowed only for a listed value flag. Flags AFTER the subcommand are the
+ * read-only subcommand's own options.
  */
-const FLAGS_WITH_VALUE: Record<string, Set<string>> = {
+const PRE_FLAGS: Record<string, { bare: Set<string>; value: Set<string> }> = {
   // -M/--machine take a host (or user@host): without them the parser would
   // mistake the machine name for the subcommand (B2 review r7 #5)
-  systemctl: new Set(["-p", "-t", "-H", "--host", "-M", "--machine"]),
-  git: new Set(["-C", "--git-dir", "--work-tree"]),
+  systemctl: { bare: new Set(["--user", "--system", "--no-pager", "--all", "-a"]), value: new Set(["-p", "-t", "-H", "--host", "-M", "--machine", "-o", "--output"]) },
+  git: { bare: new Set(["--no-optional-locks", "--no-pager", "--literal-pathspecs"]), value: new Set(["-C", "--git-dir", "--work-tree"]) },
 };
 
-/** The subcommand: the first argument that is neither a flag nor a known flag's value. */
-function subcommand(name: string, argv: readonly string[]): string {
-  const valueFlags = FLAGS_WITH_VALUE[name] ?? new Set();
+/** The subcommand: the first argument that is neither a listed flag nor a
+ * listed flag's value. null = an unlisted flag came first (refuse). */
+function subcommand(name: string, argv: readonly string[]): string | null {
+  const flags = PRE_FLAGS[name] ?? { bare: new Set<string>(), value: new Set<string>() };
   let i = 0;
   while (i < argv.length) {
     const a = argv[i];
-    if (valueFlags.has(a)) i += 2;
-    else if (a.startsWith("-")) i += 1;
+    if (flags.value.has(a)) {
+      if (i + 1 >= argv.length) return null;
+      i += 2;
+    } else if (a.startsWith("--") && a.includes("=")) {
+      if (!flags.value.has(a.slice(0, a.indexOf("=")))) return null;
+      i += 1;
+    } else if (flags.bare.has(a)) i += 1;
+    else if (a.startsWith("-")) return null;
     else return a;
   }
   return "";
@@ -143,12 +155,12 @@ export const READ_ONLY_ARGV: Record<string, (argv: readonly string[]) => boolean
   // setup-keys, sync, [smart-]relinquish-var, update-catalog — r3 minor 5)
   journalctl: (a) => !a.some((x) => /^--?(vacuum|rotate|flush|setup-keys|sync|relinquish-var|smart-relinquish-var|update-catalog)/.test(x)),
   // list-timers (the schedule view) and show (timer unit properties) — both read-only queries
-  systemctl: (a) => ["list-timers", "show"].includes(subcommand("systemctl", a)),
+  systemctl: (a) => ["list-timers", "show"].includes(subcommand("systemctl", a) ?? ""),
   timedatectl: (a) => a[0] === "show" && a.includes("Timezone"),
   // no config or exec overrides before the subcommand: `-c core.fsmonitor=<cmd>`
   // (attached or not), --config-env and --exec-path can make git run a program
   // (B2 review r4 minor 3)
-  git: (a) => !a.some((x) => /^(-c|--config-env|--exec-path)/.test(x)) && ["ls-files", "status", "rev-parse"].includes(subcommand("git", a)),
+  git: (a) => !a.some((x) => /^(-c|--config-env|--exec-path)/.test(x)) && ["ls-files", "status", "rev-parse"].includes(subcommand("git", a) ?? ""),
 };
 
 /** execFile(name, argv) → stdout. Rejects with ToolError (exit code + first stderr line). */

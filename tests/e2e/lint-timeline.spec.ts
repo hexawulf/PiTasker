@@ -4,6 +4,9 @@
 import { expect, test } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
+  // these tests drive the flat row editor: the "All lines" view (4.0.2;
+  // the grouped Jobs view has its own spec, jobs-view.spec.ts)
+  await page.addInitScript(() => localStorage.setItem("pitasker:tasks-view", "lines"));
   await page.goto("/tasks?host=beta");
   await expect(page.getByTestId("builder")).toBeVisible();
   await page.evaluate(() => fetch("/api/fleet/beta?refresh=1", { credentials: "same-origin" }));

@@ -51,13 +51,19 @@ export function commandScript(command: string): string | null {
 }
 
 /** The snapshot's info for the script a command runs: an absolute path by
- * itself, a ~/ path by the one known script under some home that ends with
- * it. Unknown (not in the snapshot) → null: no script lint, never a guess. */
-export function findScript(command: string, scripts: ScriptInfo[]): ScriptInfo | null {
+ * itself. A ~/ path resolves in the crontab owner's home when the owner is
+ * known (root → /root, otherwise /home/<owner>; 4.0.2), else by the one known
+ * script under some home that ends with it. Unknown (not in the snapshot) →
+ * null: no script lint, never a guess. */
+export function findScript(command: string, scripts: ScriptInfo[], owner?: string): ScriptInfo | null {
   const p = commandScript(command);
   if (!p) return null;
   if (p.startsWith("/")) return scripts.find((s) => s.path === p) ?? null;
   const rel = p.replace(/^(~|\$HOME|\$\{HOME\})\//, "");
+  if (owner && /^[a-z_][a-z0-9_-]*$/.test(owner)) {
+    const home = owner === "root" ? "/root" : `/home/${owner}`;
+    return scripts.find((s) => s.path === `${home}/${rel}`) ?? null;
+  }
   const hits = scripts.filter((s) => /^\/(home\/[^/]+|root)\//.test(s.path) && s.path.endsWith(`/${rel}`) && s.path.split("/").length === rel.split("/").length + (s.path.startsWith("/root/") ? 2 : 3));
   return hits.length === 1 ? hits[0] : null;
 }
@@ -108,16 +114,22 @@ export function logTargets(command: string): string[] {
 const inLogs = (target: string) => /^(~|\$HOME|\$\{HOME\}|\/home\/[^/]+|\/root)\/logs\//.test(target);
 
 /** A secret-looking VALUE in a line (not the name of a file that holds one):
- * NAME=value or --flag value where the name ends in a secret word, or an
- * Authorization header. [REDACTED] counts too: the node holds a secret there. */
+ * NAME=value or --flag value where the name is a secret word or ends in
+ * `_<word>` (or API[_]KEY), or an Authorization header. A word glued to the
+ * end of another (MONKEY) is not a secret name (4.0.2). [REDACTED] counts
+ * too: the node holds a secret there. Lint only — the redactor has its own,
+ * stricter rules. */
 const SECRET_WORDS = "KEY|TOKEN|SECRET|PASS|PASSWORD|PASSWD|AUTH|CREDENTIAL|CREDENTIALS|COOKIE|WEBHOOK";
-const SECRET_ASSIGN = new RegExp(`(?:^|[\\s;'"])(?:export\\s+)?[A-Za-z_][A-Za-z0-9_]*(?:${SECRET_WORDS})\\s*=\\s*(?!["']?(?:\\$|/|~))(\\S+)`, "i");
+const SECRET_NAME = new RegExp(`^(?:[A-Za-z0-9_]*_)?(?:API_?KEY|${SECRET_WORDS})$`, "i");
+const ASSIGN = /(?:^|[\s;'"])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?!["']?(?:\$|\/|~))(\S+)/g;
+const secretAssign = (text: string) => [...text.matchAll(ASSIGN)].some((m) => SECRET_NAME.test(m[1]));
 const SECRET_FLAG = /--(?:password|passwd|token|api-key|apikey|secret|auth)(?:=|\s+)(?!["']?(?:\$|\/|~))\S+/i;
 const SECRET_HEADER = /authorization:\s*\S+/i;
-export const looksSecret = (text: string) => text.includes(REDACTED_MARK) || SECRET_ASSIGN.test(text) || SECRET_FLAG.test(text) || SECRET_HEADER.test(text);
+export const looksSecret = (text: string) => text.includes(REDACTED_MARK) || secretAssign(text) || SECRET_FLAG.test(text) || SECRET_HEADER.test(text);
 
-/** Every warning for a doc. `scripts` is the node's snapshot script info. */
-export function lintDoc(doc: BuilderDoc, scripts: ScriptInfo[], pileUp = PILE_UP): Lint[] {
+/** Every warning for a doc. `scripts` is the node's snapshot script info;
+ * `owner` (the crontab's owner) resolves ~/ script paths in that home. */
+export function lintDoc(doc: BuilderDoc, scripts: ScriptInfo[], pileUp = PILE_UP, owner?: string): Lint[] {
   const out: Lint[] = [];
   const jobs: { line: number; command: string; fields: Fields | null; script: string | null; flock: boolean; key: string }[] = [];
   const seen = new Map<string, number>();
@@ -134,7 +146,7 @@ export function lintDoc(doc: BuilderDoc, scripts: ScriptInfo[], pileUp = PILE_UP
     if (!parts || parts.prefix !== "") return; // a disabled job does not run: no advice
     const command = parts.command;
 
-    const sc = findScript(command, scripts);
+    const sc = findScript(command, scripts, owner);
     if (sc) {
       if (!sc.exists) out.push({ line, code: "script-missing", message: `the script is missing on the node: ${sc.path}` });
       else if (!sc.inBin && /^\/(home\/[^/]+|root)\//.test(sc.path)) out.push({ line, code: "script-outside-bin", message: "the script is outside ~/bin, so not in bin.git (commit it before the job goes live)" });

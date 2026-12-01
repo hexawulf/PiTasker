@@ -3,6 +3,23 @@
 All notable changes to PiTasker. Versions follow semver per phase
 (docs/plans/2.0.md): 2.0.0 = P1 + P2.
 
+## [Unreleased]
+
+### Added
+- **Tasks tab: a Jobs view** (the new default) that explains the crontab. It is display only: the generated file, the diff and the byte-exact round trip are the same as in *All lines*.
+  - A context line: `<owner>@<node> · N jobs in M sections · comments and blank lines are preserved exactly`.
+  - The leading comments and blank lines are one collapsed **File header** row. It shows the first comment and the `Audited:` value, and expands into the editable rows.
+  - `# ── Name ──` comments become collapsible section labels with a job count.
+  - Comments directly above a job are its description: a muted subtitle in the job card, editable in place.
+  - Divider comments are a thin rule and blank lines a small gap; their row controls show on hover or keyboard focus.
+  - Each job collapses to one line: name · schedule in words · next run · Enabled. The chevron opens the editor; open jobs are remembered for the browser session.
+  - A **Jobs | All lines** toggle next to Node and Owner, remembered in the browser. *All lines* is the 4.0 flat row editor, unchanged.
+
+### Fixed
+- **Read-only command guard (Invariant R)**: only listed flags may come before a `systemctl` or `git` subcommand. An unlisted flag that takes a value (`systemctl --message`/`--root`, `git --namespace`, or any future one) used to hide its value from the subcommand check; such a call is now refused. No caller passed one (every argv is fixed in code).
+- **Lint**: a `~/` script path resolves in the crontab owner's home, so the script checks no longer skip a path that exists in several homes. A bare `PASSWORD=`/`TOKEN=` is flagged as a secret, and a name like `MONKEY=1` no longer is. The redactor is unchanged.
+- Screenshot mode works from a clone path that contains a space.
+
 ## [4.0.1] — 2026-12-02
 
 ### Security
