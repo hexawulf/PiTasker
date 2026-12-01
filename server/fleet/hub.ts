@@ -16,7 +16,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { SnapshotSchema, type FleetHost, type FleetHostStatus, type FleetResponse, type Snapshot } from "@shared/fleet";
+import { SNAPSHOT_MAX_BYTES, SnapshotSchema, type FleetHost, type FleetHostStatus, type FleetResponse, type Snapshot } from "@shared/fleet";
 import { computeHints } from "./hints";
 import type { FleetHostEntry } from "./hosts";
 
@@ -109,7 +109,7 @@ export function createFleetHub(o: FleetHubOptions) {
   const now = o.now ?? Date.now;
   const cacheMs = o.cacheMs ?? 60_000;
   const timeoutMs = o.timeoutMs ?? 5_000;
-  const maxBytes = o.maxBytes ?? 1024 * 1024;
+  const maxBytes = o.maxBytes ?? SNAPSHOT_MAX_BYTES;
   const staleMs = o.staleMs ?? 10 * 60_000;
   const localLabel = o.localLabel ?? os.hostname();
   const dir = path.join(o.stateDir, "fleet");

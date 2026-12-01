@@ -47,6 +47,8 @@ export const EntrySchema = z.object({
 
 const EnvLineSchema = z.object({ name: short(128), value: short(2000) });
 
+export { SNAPSHOT_MAX_BYTES } from "./fleet-limits";
+
 /**
  * One ordered raw line of a crontab (4.0, docs/plans/4.0-crontab-builder.md):
  * jobs, env lines, comments and blanks, so the Builder can rebuild the file

@@ -20,8 +20,9 @@ import os from "os";
 import path from "path";
 import { isValidTimeZone, nextRuns } from "@shared/cron";
 import type { CrontabSource, Entry, EnvLine, FileSource, RunPartsSource, ScriptInfo, Snapshot, SourceLine, TimerSource } from "@shared/fleet";
+import { SNAPSHOT_MAX_BYTES } from "@shared/fleet-limits";
 import { parseCrontab, type CronLine } from "../crontab/document";
-import { redact, redactEnv } from "./redact";
+import { redact, redactComment, redactEnv } from "./redact";
 import { fleetPaths, runTool, type FleetPaths } from "./tools";
 
 export type CollectOptions = { paths?: FleetPaths; now?: Date; version: string };
@@ -252,23 +253,18 @@ export function crontabEntries(sourceKey: string, text: string, system: boolean,
 }
 
 /**
- * The ordered raw lines of a crontab (4.0): every line — jobs, env lines,
- * comments, blanks — classified job|env|comment|blank, redacted, plus whether
- * the text ends with a newline, so the Builder rebuilds the file byte for
- * byte. A commented-out job is a "job" line (its text carries the `#`); markers
- * and unparsable lines are "comment". Uses the same parser as the hub
- * (server/crontab/document.ts).
- */
-/**
  * The redacted text of one crontab line (4.0). Env lines redact their value
  * exactly like envLines (redactEnv: name-aware, case-insensitive, spacing
  * tolerant — `db_pass=hunter2` and `HOOK_AUTH = s3cret` are caught here, where
- * the generic line rules would miss them); every other line goes through
- * redact(), like entries[].line. When nothing is redacted the raw line comes
- * back byte-identical.
+ * the generic line rules would miss them). Active job lines go through
+ * redact(), exactly like entries[].line. Every other line — comments, markers,
+ * commented-out jobs, unparsable lines — goes through redactComment(): a
+ * commented-out secret (`#db_pass=hunter2`) is still a secret. When nothing is
+ * redacted the raw line comes back byte-identical.
  */
 export function redactedLineText(l: CronLine): string {
-  if (l.kind !== "env") return redact(l.raw);
+  if (l.kind === "job") return redact(l.raw);
+  if (l.kind !== "env") return redactComment(l.raw);
   const eq = l.raw.indexOf("=");
   const valuePart = l.raw.slice(eq + 1).replace(/\r$/, "");
   const lead = valuePart.slice(0, valuePart.length - valuePart.trimStart().length);
@@ -279,6 +275,14 @@ export function redactedLineText(l: CronLine): string {
   return `${l.raw.slice(0, eq + 1)}${lead}${red}${rest.slice(value.length)}${valuePart.endsWith("\r") ? "\r" : ""}`;
 }
 
+/**
+ * The ordered raw lines of a crontab (4.0): every line — jobs, env lines,
+ * comments, blanks — classified job|env|comment|blank, redacted, plus whether
+ * the text ends with a newline, so the Builder rebuilds the file byte for
+ * byte. A commented-out job is a "job" line (its text carries the `#`); markers
+ * and unparsable lines are "comment". Uses the same parser as the hub
+ * (server/crontab/document.ts).
+ */
 export function crontabLines(text: string, system: boolean): { lines: SourceLine[]; trailingNewline: boolean } {
   const doc = parseCrontab(text, { system });
   const kind = (k: CronLine["kind"]): SourceLine["kind"] =>
@@ -493,7 +497,7 @@ export async function collectSnapshot(opts: CollectOptions): Promise<Snapshot> {
     guard("user timers", () => timers("user", ctx), [] as TimerSource[]),
   ]);
 
-  return {
+  return fitSnapshot({
     host: os.hostname().slice(0, 128),
     tz,
     generatedAt: now.toISOString(),
@@ -501,6 +505,25 @@ export async function collectSnapshot(opts: CollectOptions): Promise<Snapshot> {
     bin: bin ? { head: bin.head, dirty: bin.dirty, path: paths.binDir } : null,
     sources: [...(zk ? [zk] : []), ...(root ? [root] : []), ...files, ...parts, ...sysTimers, ...userTimers],
     errors,
+  });
+}
+
+/**
+ * lines[] roughly doubles a crontab's share of the snapshot (every job is in
+ * entries[] and lines[]). If the whole snapshot would exceed the hub's cap,
+ * drop lines[] (and trailingNewline) from every crontab source: the node then
+ * looks like a 3.x agent (no Builder rebuild) instead of failing as a whole.
+ */
+export function fitSnapshot(snap: Snapshot, maxBytes = SNAPSHOT_MAX_BYTES): Snapshot {
+  if (Buffer.byteLength(JSON.stringify(snap), "utf8") <= maxBytes) return snap;
+  return {
+    ...snap,
+    sources: snap.sources.map((s) => {
+      if (s.kind !== "crontab" || !s.lines) return s;
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- dropped on purpose
+      const { lines, trailingNewline, ...rest } = s;
+      return rest;
+    }),
   };
 }
 

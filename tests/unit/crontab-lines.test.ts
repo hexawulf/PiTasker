@@ -6,7 +6,7 @@ import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
 import { CrontabSourceSchema, SnapshotSchema, type Snapshot } from "@shared/fleet";
-import { crontabLines, redactedLineText, sourceLines } from "../../server/fleet/collector";
+import { crontabLines, fitSnapshot, redactedLineText, sourceLines } from "../../server/fleet/collector";
 import { parseCrontab } from "../../server/crontab/document";
 
 const FIX = path.join(__dirname, "..", "fixtures");
@@ -38,6 +38,13 @@ describe("crontabLines: ordered lines round-trip byte for byte", () => {
     const text = fs.readFileSync(path.join(FIX, rel), "utf8");
     const { lines, trailingNewline } = crontabLines(text, false);
     expect(rebuild(lines, trailingNewline)).toBe(redactedText(text));
+    // independent oracle: every line without [REDACTED] is the raw line, byte for byte
+    const raw = text.split("\n");
+    if (raw[raw.length - 1] === "") raw.pop();
+    expect(lines).toHaveLength(raw.length);
+    lines.forEach((l, i) => {
+      if (!l.text.includes("[REDACTED]")) expect(l.text).toBe(raw[i]);
+    });
     // every input line has exactly one output line
     expect(lines).toHaveLength(text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0));
   });
@@ -86,10 +93,31 @@ describe("crontabLines: ordered lines round-trip byte for byte", () => {
     expect(lines[1].text).toContain("/home/user/bin/backup-db");
   });
 
-  it("keeps a substitution value (a lookup, not a secret)", () => {
+  it("redacts a secret-named substitution value too (no lookup allowlist, as 3.x)", () => {
     const text = 'HC_TOKEN="$(cat /home/user/.hc-token)"\n';
     const { lines } = crontabLines(text, false);
-    expect(lines[0]).toEqual({ kind: "env", text: 'HC_TOKEN="$(cat /home/user/.hc-token)"' });
+    expect(lines[0]).toEqual({ kind: "env", text: "HC_TOKEN=[REDACTED]" });
+  });
+
+  it("r3 F1: a key=value secret inside a substitution never leaves in lines[] or entries[]", () => {
+    const raw = "0 3 * * * DB_PASSWORD=$(gpg --batch --pinentry-mode loopback --passphrase=hunter2 -d ~/.pw.gpg) /home/user/bin/backup";
+    const { lines } = crontabLines(`${raw}\n`, false);
+    expect(lines[0].kind).toBe("job");
+    expect(lines[0].text).not.toContain("hunter2");
+    expect(lines[0].text).toContain("/home/user/bin/backup");
+    const quoted = crontabLines(`0 3 * * * DB_PASSWORD="$(gpg --passphrase=hunter2 -d ~/.pw.gpg)" /home/user/bin/backup\n`, false);
+    expect(JSON.stringify(quoted.lines)).not.toContain("hunter2");
+  });
+
+  it("r3 F2: commented-out secrets and unparsable lines are redacted by name", () => {
+    const secrets = ["#db_pass=hunter2", "# HOOK_AUTH = s3cret", "#restic_key=abc", "#slack_webhook=https://hooks.slack.com/services/T0/B0/XXXX", "#0 3 * * * db_pass=hunter2 /home/user/bin/x", "garbage line restic_key=abc"];
+    const { lines } = crontabLines(`${secrets.join("\n")}\n`, false);
+    expect(lines).toHaveLength(secrets.length);
+    const json = JSON.stringify(lines);
+    for (const leak of ["hunter2", "s3cret", "=abc", "XXXX"]) expect(json).not.toContain(leak);
+    for (const l of lines) expect(l.text).toContain("[REDACTED]");
+    // a plain comment is untouched
+    expect(crontabLines("# nightly backups\n", false).lines[0]).toEqual({ kind: "comment", text: "# nightly backups" });
   });
 
   it("redacts a substitution that carries a literal, and one from a non-lookup command", () => {
@@ -130,6 +158,43 @@ describe("crontabLines: ordered lines round-trip byte for byte", () => {
     const cut = crontabLines(long, false);
     expect(cut.lines[0].text.length).toBeGreaterThan(4000);
     expect(sourceLines(cut)).toBeNull();
+  });
+});
+
+describe("fitSnapshot: lines[] never pushes a snapshot over the hub cap (r3 F3)", () => {
+  const snapWith = (n: number): Snapshot => ({
+    host: "node",
+    tz: "Etc/UTC",
+    generatedAt: new Date(0).toISOString(),
+    agentVersion: "4.0.0",
+    bin: null,
+    sources: [
+      {
+        kind: "crontab",
+        owner: "zk",
+        hash: "c".repeat(64),
+        entries: [],
+        lines: Array.from({ length: n }, (_, i) => ({ kind: "job" as const, text: `0 ${i % 24} * * * /home/user/bin/job-${i}` })),
+        trailingNewline: true,
+      },
+    ],
+    errors: [],
+  });
+
+  it("keeps lines[] when the snapshot fits", () => {
+    const snap = snapWith(10);
+    expect(fitSnapshot(snap)).toBe(snap);
+  });
+
+  it("drops lines[] and trailingNewline from crontab sources when over the cap", () => {
+    const snap = snapWith(200);
+    const size = Buffer.byteLength(JSON.stringify(snap));
+    const fitted = fitSnapshot(snap, size - 1);
+    const src = fitted.sources[0] as Record<string, unknown>;
+    expect(src.lines).toBeUndefined();
+    expect(src.trailingNewline).toBeUndefined();
+    expect(src.hash).toBe("c".repeat(64));
+    expect(SnapshotSchema.safeParse(fitted).success).toBe(true);
   });
 });
 

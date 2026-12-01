@@ -29,54 +29,43 @@ export const REDACTED = "[REDACTED]";
 
 type Rule = { name: string; re: RegExp; replace: (...m: string[]) => string };
 
-// Values we never treat as secrets: flags and placeholders, and — 4.0 — a
-// single command substitution that only READS the secret from a file or a
-// store (cat/pass/gpg/…). The output is computed on the host at run time and
-// never leaves it as a literal, so the substitution is a lookup. Everything
-// else fails closed and is redacted exactly as before:
-//   - a literal after or between substitutions: `$(true)abc123`,
-//     `"$(cat /f) hunter2 $(date)"`
-//   - a literal inside the body: `$(echo hunter2)`, `$(date +hunter2)`
-//   - shell metacharacters, so a second command can echo a literal:
-//     `cat ~/.pw 2>/dev/null || echo hunter2`, `base64 -d <<<aGVsbG8=`
-//   - quotes in the body, nested parens, or any command outside the
-//     read-only allowlist (`base64`, `date`, `hostname`, `printf`, …)
-const HARMLESS_RE = /^(true|false|null|none|nil|undefined|yes|no|on|off|\*+|x+|\[redacted\]|<redacted>|redacted|\$\{?[a-z_][a-z0-9_]*\}?|%s)$/i;
+// Values we never treat as secrets (flags and placeholders).
+const HARMLESS = /^(true|false|null|none|nil|undefined|yes|no|on|off|\*+|x+|\[redacted\]|<redacted>|redacted|\$\{?[a-z_][a-z0-9_]*\}?|%s)$/i;
 
-/** Commands that read a secret from a file or store. None of them can be made to print a literal given as an argument. */
-const LOOKUP_CMDS = new Set(["cat", "head", "pass", "gpg", "sops", "secret-tool", "vault"]);
+// 4.0 (B0 review r1-r3): a value is a run of tokens (quoted strings, command
+// substitutions, plain characters), so a substitution with spaces
+// (`$(gpg --passphrase=x -d f)`), a literal glued to it (`$(true)abc123`) or a
+// quote inside it (`"$(gpg --passphrase="x")"`) is ONE value, redacted whole.
+// No substitution is ever trusted as a harmless "lookup": the allowlist tried
+// in r1-r2 kept leaking. Balanced `$(...)` up to 3 levels deep; deeper or
+// unterminated `$(...` and backticks run to the end of the line (fail closed).
+const BT = "`";
+const SUBST = String.raw`\$\((?:[^()\r\n]|\((?:[^()\r\n]|\([^()\r\n]*\))*\))*\)|\$\([^\r\n]*|` + `${BT}[^${BT}\r\n]*${BT}?`;
+const QUOTED = String.raw`"[^"\r\n]*"|'[^'\r\n]*'`;
+/** A value regex source: tokens of SUBST | QUOTED | a plain char outside `stop` | a `$` that is not `$(`. */
+const value = (stop: string, notFirst = "") => `${notFirst}(?:${SUBST}|${QUOTED}|[^\\s"'${BT}$${stop}]|\\$(?!\\())+`;
 
-/** Exactly one command substitution, no nested parens. */
-const SUBST_RE = /^\$\(([^()]*)\)$/;
-
-/** Shell metacharacters in a substitution body: they can chain a command that echoes a literal (`||`, `;`, `<<<` …). */
-const SUBST_META = /[;&|<>`\n\r]/;
-
-/** Is this value never a secret? Placeholders, and allowlisted read-only lookups. */
-export function isHarmless(value: string): boolean {
-  if (HARMLESS_RE.test(value)) return true;
-  const m = SUBST_RE.exec(value);
-  if (!m) return false;
-  const body = m[1].trim();
-  if (SUBST_META.test(body)) return false;
-  const first = body.split(/\s+/)[0] ?? "";
-  const cmd = first.replace(/^.*\//, "");
-  return !body.includes('"') && !body.includes("'") && LOOKUP_CMDS.has(cmd);
+/** The replacement for a matched value, or null when it is empty or a placeholder. */
+function redactValue(v: string): string | null {
+  const q = v[0];
+  const quoted = v.length >= 2 && (q === '"' || q === "'") && v.endsWith(q) && !v.slice(1, -1).includes(q);
+  const inner = quoted ? v.slice(1, -1) : v;
+  if (inner === "" || HARMLESS.test(inner)) return null;
+  return quoted ? `${q}${REDACTED}${q}` : REDACTED;
 }
+
+const SECRET_WORDS = "KEY|TOKEN|SECRET|PASS|PASSWORD|PASSWD|AUTH|CREDENTIAL|CREDENTIALS|COOKIE|WEBHOOK";
 
 const RULES: Rule[] = [
   {
     // Upper-case env assignments whose name ends in a secret word (crontab
-    // commands often start with them). Before key-value, which would leave
-    // *_AUTH / *_KEY (without API_) alone. An unquoted value may be a command
-    // substitution with spaces: API_KEY=$(cat ~/.api-key) is a lookup, not a
-    // literal, so it is matched as one token and kept by isHarmless().
+    // commands often start with them), bare names (`KEY=...`, `AUTH=...`) too.
+    // Before key-value, which would leave *_AUTH / *_KEY (without API_) alone.
     name: "env-assignment",
-    re: /\b([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASS|PASSWORD|PASSWD|AUTH|CREDENTIAL|CREDENTIALS|COOKIE|WEBHOOK))(=)("[^"\r\n]*"|'[^'\r\n]*'|\$\([^()]*\)(?=$|[\s;&|])|[^\s"';&|]+)/g,
-    replace: (m, key, sep, value) => {
-      const quote = value[0] === '"' || value[0] === "'" ? value[0] : "";
-      const inner = quote ? value.slice(1, -1) : value;
-      return inner === "" || isHarmless(inner) ? m : `${key}${sep}${quote}${REDACTED}${quote}`;
+    re: new RegExp(String.raw`\b((?:[A-Z][A-Z0-9_]*)?(?:${SECRET_WORDS}))(=)(${value(";&|")})`, "g"),
+    replace: (m, key, sep, v) => {
+      const r = redactValue(v);
+      return r === null ? m : `${key}${sep}${r}`;
     },
   },
   {
@@ -98,24 +87,20 @@ const RULES: Rule[] = [
   {
     // key (ending in a secret word) = or : value; the key may be quoted (JSON),
     // and a quoted value is redacted up to its closing quote (spaces included).
-    // An unquoted value may be a command substitution with spaces: a lookup,
-    // kept whole (isHarmless), not cut at the first space.
     name: "key-value",
-    re: /\b([A-Za-z0-9_.-]*(?:password|passwd|passphrase|token|secret|api[_-]?key))(["']?\s*[=:]\s*)("[^"\r\n]*"|'[^'\r\n]*'|\$\([^()]*\)(?=$|[\s;&|,])|[^\s"',;&}[\]]+)/gi,
-    replace: (m, key, sep, value) => {
-      const quote = value[0] === '"' || value[0] === "'" ? value[0] : "";
-      const inner = quote ? value.slice(1, -1) : value;
-      return inner === "" || isHarmless(inner) ? m : `${key}${sep}${quote}${REDACTED}${quote}`;
+    re: new RegExp(String.raw`\b([A-Za-z0-9_.-]*(?:password|passwd|passphrase|token|secret|api[_-]?key))(["']?\s*[=:]\s*)(${value(",;&}[\\]")})`, "gi"),
+    replace: (m, key, sep, v) => {
+      const r = redactValue(v);
+      return r === null ? m : `${key}${sep}${r}`;
     },
   },
   {
     // Space-separated CLI flags: --password secret, --token ghp_xxx, --api-key xxx
     name: "cli-flag",
-    re: /(^|\s)(--(?:[a-z0-9-]+-)?(?:password|passwd|passphrase|token|secret|api-key))(\s+)("[^"\r\n]*"|'[^'\r\n]*'|[^\s"';&|-][^\s"';&|]*)/gi,
-    replace: (m, pre, flag, sp, value) => {
-      const quote = value[0] === '"' || value[0] === "'" ? value[0] : "";
-      const inner = quote ? value.slice(1, -1) : value;
-      return inner === "" || isHarmless(inner) ? m : `${pre}${flag}${sp}${quote}${REDACTED}${quote}`;
+    re: new RegExp(String.raw`(^|\s)(--(?:[a-z0-9-]+-)?(?:password|passwd|passphrase|token|secret|api-key))(\s+)(${value(";&|", "(?!-)")})`, "gi"),
+    replace: (m, pre, flag, sp, v) => {
+      const r = redactValue(v);
+      return r === null ? m : `${pre}${flag}${sp}${r}`;
     },
   },
   {
@@ -152,13 +137,36 @@ export function redactLine(line: string): Redacted {
 export const REDACTION_RULES = RULES.map((r) => r.name);
 
 /** An env name whose value is a secret by name alone. */
-export const SECRET_ENV_NAME = /(KEY|TOKEN|SECRET|PASS|PASSWORD|PASSWD|AUTH|CREDENTIAL|CREDENTIALS|COOKIE|WEBHOOK)$/i;
+export const SECRET_ENV_NAME = new RegExp(`(${SECRET_WORDS})$`, "i");
 
 /** A crontab env line's value: fully redacted for secret names, else redactLine. */
 export function redactEnv(name: string, value: string): string {
-  if (SECRET_ENV_NAME.test(name) && value !== "" && !isHarmless(value.replace(/^(["'])(.*)\1$/, "$2"))) return REDACTED;
+  if (SECRET_ENV_NAME.test(name) && value !== "" && !HARMLESS.test(value.replace(/^(["'])(.*)\1$/, "$2"))) return REDACTED;
   return redactLine(value).text;
 }
 
 /** Shorthand: just the redacted text. */
 export const redact = (s: string) => redactLine(s).text;
+
+/**
+ * 4.0: comment lines leave the node for the first time (lines[]). Operators
+ * comment out secrets while rotating them (`#db_pass=hunter2`,
+ * `# HOOK_AUTH = s3cret`, `#restic_key=abc`), which the generic line rules
+ * miss: they want an upper-case name or a password|token|secret|api_key key.
+ * So on top of redactLine, any `name = value` whose name ends in a secret word
+ * (SECRET_ENV_NAME's list, any case, spaces around `=` allowed) loses its
+ * value — the same name rule redactEnv applies to live env lines. Fails closed:
+ * a harmless-looking value (`$(cat …)`) is redacted too, except the placeholders
+ * in HARMLESS. Over-redacting a comment only locks that row in the Builder.
+ */
+const COMMENT_SECRET_RE = new RegExp(
+  String.raw`(^|[^A-Za-z0-9_.])((?:[A-Za-z_][A-Za-z0-9_.-]*)?(?:${SECRET_WORDS}|PASSPHRASE))(\s*=\s*)(${value("")})`,
+  "gi",
+);
+
+export function redactComment(line: string): string {
+  return redact(line).replace(COMMENT_SECRET_RE, (m, pre: string, key: string, sep: string, v: string) => {
+    const r = redactValue(v);
+    return r === null ? m : `${pre}${key}${sep}${r}`;
+  });
+}
