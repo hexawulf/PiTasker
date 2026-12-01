@@ -10,21 +10,19 @@
  *            └─ single key n / r t, or "g" (starts a 1.5 s sequence)
  * Nothing destructive is a shortcut.
  */
-export type ShortcutId = "help" | "theme" | "refresh" | "new-task" | "search" | "go-tasks" | "go-crontab" | "go-fleet" | "go-logs" | "go-settings";
+export type ShortcutId = "help" | "theme" | "refresh" | "search" | "go-tasks" | "go-fleet" | "go-logs" | "go-settings";
 
-export type Shortcut = { id: ShortcutId; keys: string[]; label: string; group: "General" | "Go to" | "Tasks" };
+export type Shortcut = { id: ShortcutId; keys: string[]; label: string; group: "General" | "Go to" | "Search" };
 
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: "help", keys: ["?"], label: "Show keyboard shortcuts", group: "General" },
   { id: "theme", keys: ["t"], label: "Toggle light / dark theme", group: "General" },
   { id: "refresh", keys: ["r"], label: "Refresh now", group: "General" },
   { id: "go-fleet", keys: ["g", "f"], label: "Go to Fleet", group: "Go to" },
-  { id: "go-crontab", keys: ["g", "c"], label: "Go to Crontab", group: "Go to" },
   { id: "go-tasks", keys: ["g", "t"], label: "Go to Tasks", group: "Go to" },
   { id: "go-logs", keys: ["g", "l"], label: "Go to Logs", group: "Go to" },
   { id: "go-settings", keys: ["g", "s"], label: "Go to Settings", group: "Go to" },
-  { id: "new-task", keys: ["n"], label: "New task", group: "Tasks" },
-  { id: "search", keys: ["/"], label: "Search (Tasks, Fleet)", group: "Tasks" },
+  { id: "search", keys: ["/"], label: "Search (Fleet)", group: "Search" },
 ];
 
 export const SEQUENCE_TIMEOUT_MS = 1500;

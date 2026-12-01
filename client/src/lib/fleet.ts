@@ -17,8 +17,6 @@ export type Row = {
   hostDown: boolean;
   source: string;
   group: SourceGroup;
-  /** "crontab" source of the hub's zk crontab (links to the Crontab tab). */
-  editableHere: boolean;
   schedule: string;
   scheduleRaw: string;
   next: string | null;
@@ -69,7 +67,6 @@ function entryRow(h: FleetHost, src: Source, e: Entry, hintsFor: (k: string) => 
     hostDown: !UP.has(h.status),
     source: sourceLabel(src),
     group: sourceGroup(src),
-    editableHere: h.local && src.kind === "crontab" && src.owner === "zk",
     schedule: e.schedule === "@reboot" ? "at boot" : describeCron(e.schedule),
     scheduleRaw: e.schedule,
     next: e.nextRuns[0] ?? null,
@@ -93,7 +90,6 @@ function timerRow(h: FleetHost, t: TimerSource, hintsFor: (k: string) => Row["hi
     hostDown: !UP.has(h.status),
     source: sourceLabel(t),
     group: "timer",
-    editableHere: false,
     schedule: t.calendar.length ? t.calendar.map(describeTimer).join(" · ") : "(no schedule)",
     scheduleRaw: t.calendar.join("; "),
     next: t.next,
@@ -128,7 +124,6 @@ export function buildRows(data: FleetResponse): Row[] {
             hostDown: !UP.has(h.status),
             source: src.dir,
             group: "system",
-            editableHere: false,
             schedule: RUN_PARTS_WHEN[src.dir] ?? src.dir,
             scheduleRaw: src.dir,
             next: null,

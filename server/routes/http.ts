@@ -1,6 +1,5 @@
 // Helpers shared by the route modules.
 import type { NextFunction, Request, Response } from "express";
-import type { MutateOptions } from "../crontab/store";
 import type { HttpError } from "../errors";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -19,15 +18,4 @@ export function wrapWith(tag: string, toStatus?: (e: unknown) => number | undefi
       console.error(`[${tag}] ${req.method} ${req.path}:`, e);
       next(e);
     });
-}
-
-/** ?dryRun=1|true and ?expectedHash= (with `body`: also read from the JSON body). */
-export function writeOpts(req: Request, opts: { body?: boolean } = {}): MutateOptions {
-  const body = opts.body ? req.body : undefined;
-  const dry = req.query.dryRun ?? body?.dryRun;
-  const hash = req.query.expectedHash ?? body?.expectedHash;
-  return {
-    dryRun: dry === "1" || dry === "true" || dry === true,
-    expectedHash: typeof hash === "string" && hash ? hash : undefined,
-  };
 }

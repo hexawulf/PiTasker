@@ -1,5 +1,6 @@
-// Operator rule: cron-invoked scripts live in /home/zk/bin (bin.git) and are
-// committed BEFORE the job goes live. The editor warns when a command breaks it.
+// Operator rule: cron-invoked scripts live in the user's ~/bin (bin.git) and
+// are committed BEFORE the job goes live. The editor warns when a command
+// breaks it.
 //
 //   command ─► the program it runs (first word; `bash x.sh`/`sh x`/… → x) ─► checks:
 //     outside    not under PITASKER_BIN_DIR
@@ -7,9 +8,9 @@
 //     untracked  not in bin.git (git ls-files)
 //     modified   tracked but has uncommitted changes (git status --porcelain)
 // A command that runs a plain system program (echo, pg_dump …) gets no warning.
-import { execFile } from "child_process";
 import fs from "fs";
 import path from "path";
+import { runTool } from "../fleet/tools";
 import { config } from "../config";
 
 export type ScriptWarning = { code: "outside" | "missing" | "untracked" | "modified" | "not-a-repo"; message: string };
@@ -47,9 +48,10 @@ export function scriptOf(command: string, binDir = config.binDir): string | null
 }
 
 function git(args: string[], cwd: string): Promise<{ ok: boolean; out: string }> {
-  return new Promise((resolve) => {
-    execFile("git", ["--no-optional-locks", ...args], { cwd, timeout: 5_000 }, (err, stdout) => resolve({ ok: !err, out: String(stdout) }));
-  });
+  // Through the read-only exec helper (the only process-spawning module in server/).
+  return runTool("git", ["--no-optional-locks", "-C", cwd, ...args], { timeoutMs: 5_000 })
+    .then((out) => ({ ok: true, out }))
+    .catch(() => ({ ok: false, out: "" }));
 }
 
 export async function checkCommand(command: string, binDir = config.binDir): Promise<ScriptCheck> {

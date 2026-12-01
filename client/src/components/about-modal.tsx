@@ -76,12 +76,12 @@ export default function AboutModal() {
           <DialogTitle>About PiTasker</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 text-sm">
-          <p className="text-pi-text-muted">The cron editor for the HexaWulf homelab: see, edit and run the jobs in your crontab, with a diff before every write, and a read-only view of every scheduled job across the fleet.</p>
+          <p className="text-pi-text-muted">The cron companion for the HexaWulf homelab: read every crontab across the fleet, build new ones in the editor and install them yourself — PiTasker never writes a crontab and never runs a job (4.0).</p>
           <div>
             <h2 className="mb-1 font-bold">Tech Stack</h2>
             <ul className="list-outside list-disc space-y-1 pl-5">
               <li>Backend: Node.js, Express 5, TypeScript</li>
-              <li>Scheduling: the user&apos;s crontab (no shell, backup + read-back) and node-cron</li>
+              <li>Scheduling: the user&apos;s crontab, read-only (4.0: no built-in scheduler or runner)</li>
               <li>Frontend: React 19, Vite, TypeScript</li>
               <li>Styling: Tailwind CSS 4, Shadcn/ui (PiDeck 2.0 design tokens)</li>
               <li>State Management: TanStack Query</li>

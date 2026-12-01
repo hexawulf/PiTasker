@@ -7,8 +7,8 @@ import { cn } from "@/lib/utils";
 type View = "tasks" | "runs" | "fleet";
 const TASKS = [
   { name: "database-backup", runner: "crontab", schedule: "daily at 02:15", command: "/srv/demo/bin/database-backup", status: "success" },
-  { name: "queue-health", runner: "PiTasker", schedule: "every 10 minutes", command: "/srv/demo/bin/queue-health", status: "success" },
-  { name: "archive-sync", runner: "PiTasker", schedule: "weekdays at 06:30", command: "/srv/demo/bin/archive-sync", status: "warning" },
+  { name: "queue-health", runner: "crontab", schedule: "every 10 minutes", command: "/srv/demo/bin/queue-health", status: "success" },
+  { name: "archive-sync", runner: "crontab", schedule: "weekdays at 06:30", command: "/srv/demo/bin/archive-sync", status: "warning" },
 ] as const;
 const RUNS = [
   { task: "database-backup", time: "02:15 UTC", result: "Success", detail: "completed in 4.2 s · exit 0" },
@@ -43,7 +43,7 @@ export default function DemoPage() {
       <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-6 rounded-lg border border-pi-warning bg-pi-warning-soft p-4" role="status" data-testid="demo-banner">
           <p className="flex items-center gap-2 font-semibold"><ShieldCheck className="h-4 w-4" aria-hidden />Synthetic demo · read-only</p>
-          <p className="mt-1 text-sm text-pi-text-muted">Tasks, run history, and four example agents are fixed fixtures. This page makes no API requests and cannot connect to a host.</p>
+          <p className="mt-1 text-sm text-pi-text-muted">Crontab jobs, their run history and four example agents are fixed fixtures. This page makes no API requests and cannot connect to a host.</p>
         </div>
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div><p className="text-xs font-semibold uppercase tracking-wide text-pi-accent-text">PiTasker v3 preview</p><h1 className="mt-1 text-2xl font-bold">Cron and task overview</h1></div>

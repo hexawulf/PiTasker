@@ -2,7 +2,6 @@ import { lazy, Suspense } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Redirect, Route, Switch } from "wouter";
 import AppShell, { TABS } from "@/components/app-shell";
-import { CrontabWriteProvider } from "@/components/diff-dialog";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -45,18 +44,16 @@ function AuthenticatedRoutes() {
   }
   return (
     <ShortcutsProvider>
-      <CrontabWriteProvider>
-        <Switch>
-          {TABS.map((t) => (
-            <Route key={t.id} path={`/${t.id}`}>
-              <AppShell tab={t.id} />
-            </Route>
-          ))}
-          <Route>
-            <Redirect to={`/${TABS[0].id}`} />
+      <Switch>
+        {TABS.map((t) => (
+          <Route key={t.id} path={`/${t.id}`}>
+            <AppShell tab={t.id} />
           </Route>
-        </Switch>
-      </CrontabWriteProvider>
+        ))}
+        <Route>
+          <Redirect to={`/${TABS[0].id}`} />
+        </Route>
+      </Switch>
     </ShortcutsProvider>
   );
 }

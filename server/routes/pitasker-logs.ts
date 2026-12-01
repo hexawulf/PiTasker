@@ -1,9 +1,9 @@
 // PiTasker's own log files (LOG_DIR). The file name travels as ?name=, never
 // in the path: nginx answers 403 to any URL path ending in .log.
+// Read-only (4.0): no process is spawned anywhere; the tail is a plain fs read.
 import express from "express";
 import fs from "fs";
 import path from "path";
-import { spawn } from "child_process";
 import { logRetentionService, getLogDir } from "../services/logRetentionService";
 import { isAuthenticated } from "../middleware/authMiddleware";
 
@@ -52,26 +52,29 @@ router.get("/", (_req, res) => {
 });
 
 /** ?name=<file>.log → the last 100 lines; &download=1 → the whole file. */
-router.get("/file", (req, res) => {
+router.get("/file", async (req, res) => {
   const name = req.query.name;
   if (!isValidLog(name)) return res.status(400).json({ message: "Invalid log file" });
   const logPath = resolveSafeLogPath(name);
   if (!logPath) return res.status(404).json({ message: "Log file not found" });
   if (req.query.download === "1") return res.download(logPath, name);
-  const tail = spawn("tail", ["-n", "100", "--", logPath]);
-  let output = "";
-  tail.stdout.on("data", (chunk: Buffer) => {
-    output += chunk.toString("utf8");
-    if (output.length > MAX_TAIL_BYTES) output = output.slice(output.length - MAX_TAIL_BYTES);
-  });
-  tail.on("error", () => {
+  // The last 100 lines, read straight from the file (capped like the old `tail`).
+  try {
+    const stat = await fs.promises.stat(logPath);
+    const readBytes = Math.min(stat.size, MAX_TAIL_BYTES);
+    const fh = await fs.promises.open(logPath, "r");
+    try {
+      const buf = Buffer.alloc(readBytes);
+      await fh.read(buf, 0, readBytes, Math.max(0, stat.size - readBytes));
+      const lines = buf.toString("utf8").split("\n");
+      const tail = lines.slice(-101).join("\n").replace(/^\n+/, "");
+      res.json({ content: tail });
+    } finally {
+      await fh.close();
+    }
+  } catch {
     if (!res.headersSent) res.status(500).json({ message: "Cannot read log" });
-  });
-  tail.on("close", (code) => {
-    if (res.headersSent) return;
-    if (code !== 0 && !output) return res.status(500).json({ message: "Cannot read log" });
-    res.json({ content: output });
-  });
+  }
 });
 
 export default router;

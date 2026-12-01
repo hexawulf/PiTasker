@@ -1,7 +1,7 @@
 // Per test file: the fakes (crontab, systemctl, journalctl, timedatectl) first
 // on PATH and scratch state/log dirs. The fleet collector refuses to run a
 // guarded tool from anywhere but PITASKER_FAKE_BIN_DIR, and refuses the real
-// /etc, /home/zk/bin and /var/lib/pitasker paths (server/fleet/tools.ts).
+// /etc, the running user's ~/bin and /var/lib/pitasker paths (server/fleet/tools.ts).
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -14,7 +14,6 @@ for (const f of fs.readdirSync(path.join(root, "tests", "fakes"))) fs.symlinkSyn
 process.env.PITASKER_FAKE_BIN_DIR = bin;
 
 process.env.PATH = `${bin}:${process.env.PATH}`;
-process.env.PITASKER_CRONTAB_BIN = path.join(bin, "crontab");
 process.env.FAKE_CRONTAB_FILE = path.join(scratch, "crontab");
 process.env.PITASKER_STATE_DIR = path.join(scratch, "state");
 process.env.LOG_DIR = path.join(scratch, "logs");

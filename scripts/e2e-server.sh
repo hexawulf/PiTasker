@@ -98,7 +98,7 @@ mapfile -t HUB_FLEET < <(fixture_env alpha | grep -Ev '^(FAKE_CRONTAB_FILE|PITAS
 
 echo "serving dist-e2e on :$PORT (fake crontab: $E2E/crontab; fleet agents on :5028/:5029)"
 env PATH="$E2E/fake-bin:$PATH" FAKE_CRONTAB_FILE="$E2E/crontab" FAKE_CRONTAB_LOG="$E2E/crontab.log" \
-  PITASKER_CRONTAB_BIN="$E2E/fake-bin/crontab" PITASKER_E2E=1 PITASKER_STATE_DIR="$E2E/state" \
+  PITASKER_E2E=1 PITASKER_STATE_DIR="$E2E/state" \
   PITASKER_BIN_DIR="$E2E/bin" LOG_DIR="$E2E/logs" PITASKER_TZ=Asia/Taipei \
   PITASKER_FAKE_BIN_DIR="$E2E/fake-bin" "${HUB_FLEET[@]}" \
   PITASKER_HOSTS="beta=http://127.0.0.1:5028,gamma=http://127.0.0.1:5029,delta=http://127.0.0.1:5030,badtoken=http://127.0.0.1:5028" \
