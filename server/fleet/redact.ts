@@ -149,23 +149,25 @@ export function redactEnv(name: string, value: string): string {
 export const redact = (s: string) => redactLine(s).text;
 
 /**
- * 4.0: comment lines leave the node for the first time (lines[]). Operators
+ * 4.0: crontab lines (lines[], and entries[].line/command) get one more rule on
+ * top of redactLine. Comments leave the node for the first time, and operators
  * comment out secrets while rotating them (`#db_pass=hunter2`,
- * `# HOOK_AUTH = s3cret`, `#restic_key=abc`), which the generic line rules
- * miss: they want an upper-case name or a password|token|secret|api_key key.
- * So on top of redactLine, any `name = value` whose name ends in a secret word
- * (SECRET_ENV_NAME's list, any case, spaces around `=` allowed) loses its
- * value — the same name rule redactEnv applies to live env lines. Fails closed:
- * a harmless-looking value (`$(cat …)`) is redacted too, except the placeholders
- * in HARMLESS. Over-redacting a comment only locks that row in the Builder.
+ * `# HOOK_AUTH: s3cret`, `#restic_key=abc`), which the generic rules miss: they
+ * want an upper-case name or a password|token|secret|api_key key. So any
+ * `name = value` or `name: value` whose name ends in a secret word
+ * (SECRET_WORDS, any case, spaces allowed) loses its value — the same name rule
+ * redactEnv applies to live env lines. Active and commented-out jobs get the
+ * same rule, so enabling a job in the Builder never reveals what the disabled
+ * row hid. Fails closed: `$(…)` values are redacted too; only the placeholders
+ * in HARMLESS stay. Over-redacting only locks that row in the Builder.
  */
-const COMMENT_SECRET_RE = new RegExp(
-  String.raw`(^|[^A-Za-z0-9_.])((?:[A-Za-z_][A-Za-z0-9_.-]*)?(?:${SECRET_WORDS}|PASSPHRASE))(\s*=\s*)(${value("")})`,
+const CRON_SECRET_RE = new RegExp(
+  String.raw`(^|[^A-Za-z0-9_.])((?:[A-Za-z_][A-Za-z0-9_.-]*)?(?:${SECRET_WORDS}|PASSPHRASE))(\s*[=:]\s*)(${value("")})`,
   "gi",
 );
 
-export function redactComment(line: string): string {
-  return redact(line).replace(COMMENT_SECRET_RE, (m, pre: string, key: string, sep: string, v: string) => {
+export function redactCronLine(line: string): string {
+  return redact(line).replace(CRON_SECRET_RE, (m, pre: string, key: string, sep: string, v: string) => {
     const r = redactValue(v);
     return r === null ? m : `${pre}${key}${sep}${r}`;
   });

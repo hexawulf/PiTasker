@@ -2,7 +2,7 @@
 // The PiDeck cases are copied unchanged (same rules, same false positives);
 // the crontab cases are PiTasker's own.
 import { describe, expect, it } from "vitest";
-import { REDACTED, redactComment, redactEnv, redactLine } from "../../server/fleet/redact";
+import { REDACTED, redactCronLine, redactEnv, redactLine } from "../../server/fleet/redact";
 
 const R = REDACTED;
 
@@ -158,7 +158,7 @@ describe("crontab additions", () => {
   });
 });
 
-describe("redactComment (4.0 lines[]: comments leave the node)", () => {
+describe("redactCronLine (4.0: comments leave the node; jobs get the same name rule)", () => {
   it.each([
     // r3 F2: commented-out secrets, any case, spaces around "="
     ["#db_pass=hunter2", `#db_pass=${R}`],
@@ -169,16 +169,24 @@ describe("redactComment (4.0 lines[]: comments leave the node)", () => {
     ["# old: api.secret=zzz9 (rotated)", `# old: api.secret=${R} (rotated)`],
     ["#0 3 * * * --auth=xyz /home/user/bin/x", `#0 3 * * * --auth=${R} /home/user/bin/x`],
     ['#HC_TOKEN="$(cat /home/user/.hc-token)"', `#HC_TOKEN="${R}"`],
+    // A6 r4 minor 2: `name: value` too
+    ["#db_pass: hunter2", `#db_pass: ${R}`],
+    ["# HOOK_AUTH: s3cret", `# HOOK_AUTH: ${R}`],
+    // A6 r4 minor 1: an active job gets the same rule as its disabled form
+    ["0 3 * * * db_pass=hunter2 /home/user/bin/x", `0 3 * * * db_pass=${R} /home/user/bin/x`],
+    ["#0 3 * * * db_pass=hunter2 /home/user/bin/x", `#0 3 * * * db_pass=${R} /home/user/bin/x`],
     // the generic rules still apply
     ["# curl -u ops:hunter2 https://example.org", `# curl -u ops:${R} https://example.org`],
-  ])("redacted: %s", (input, expected) => expect(redactComment(input)).toBe(expected));
+  ])("redacted: %s", (input, expected) => expect(redactCronLine(input)).toBe(expected));
 
   it.each([
     "# PITASKER_ID: 3f2a",
     "# m h dom mon dow command",
     "# Keys are rotated monthly; see the runbook",
+    "*/5 * * * * /home/user/bin/status-poll >> /home/user/logs/x.log 2>&1",
+    "0 4 * * * ssh -o StrictHostKeyChecking=no backup@host true",
     "#db_pass=",
     "# API_KEY=${API_KEY}",
     "",
-  ])("untouched: %s", (line) => expect(redactComment(line)).toBe(line));
+  ])("untouched: %s", (line) => expect(redactCronLine(line)).toBe(line));
 });

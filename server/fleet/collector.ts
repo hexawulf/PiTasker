@@ -22,7 +22,7 @@ import { isValidTimeZone, nextRuns } from "@shared/cron";
 import type { CrontabSource, Entry, EnvLine, FileSource, RunPartsSource, ScriptInfo, Snapshot, SourceLine, TimerSource } from "@shared/fleet";
 import { SNAPSHOT_MAX_BYTES } from "@shared/fleet-limits";
 import { parseCrontab, type CronLine } from "../crontab/document";
-import { redact, redactComment, redactEnv } from "./redact";
+import { redact, redactCronLine, redactEnv } from "./redact";
 import { fleetPaths, runTool, type FleetPaths } from "./tools";
 
 export type CollectOptions = { paths?: FleetPaths; now?: Date; version: string };
@@ -234,9 +234,9 @@ export function crontabEntries(sourceKey: string, text: string, system: boolean,
     const sp = scriptPath(l.command!, homeOf(user, ctx.paths));
     const e: Entry = {
       id: sha256(`${sourceKey}\0${l.raw}\0${n}`).slice(0, 16),
-      line: redact(l.raw).slice(0, 4000),
+      line: redactCronLine(l.raw).slice(0, 4000),
       schedule: l.schedule!,
-      command: redact(l.command!).slice(0, 4000),
+      command: redactCronLine(l.command!).slice(0, 4000),
       disabled,
       nextRuns: disabled ? [] : nextRuns(l.schedule!, zone ?? ctx.tz, 3, ctx.now).map((d) => d.toISOString()),
     };
@@ -256,15 +256,14 @@ export function crontabEntries(sourceKey: string, text: string, system: boolean,
  * The redacted text of one crontab line (4.0). Env lines redact their value
  * exactly like envLines (redactEnv: name-aware, case-insensitive, spacing
  * tolerant — `db_pass=hunter2` and `HOOK_AUTH = s3cret` are caught here, where
- * the generic line rules would miss them). Active job lines go through
- * redact(), exactly like entries[].line. Every other line — comments, markers,
- * commented-out jobs, unparsable lines — goes through redactComment(): a
- * commented-out secret (`#db_pass=hunter2`) is still a secret. When nothing is
- * redacted the raw line comes back byte-identical.
+ * the generic line rules would miss them). Every other line — jobs, comments,
+ * markers, commented-out jobs, unparsable lines — goes through redactCronLine(),
+ * like entries[].line: a commented-out secret (`#db_pass=hunter2`) is still a
+ * secret, and an active job is redacted exactly like its disabled form. When
+ * nothing is redacted the raw line comes back byte-identical.
  */
 export function redactedLineText(l: CronLine): string {
-  if (l.kind === "job") return redact(l.raw);
-  if (l.kind !== "env") return redactComment(l.raw);
+  if (l.kind !== "env") return redactCronLine(l.raw);
   const eq = l.raw.indexOf("=");
   const valuePart = l.raw.slice(eq + 1).replace(/\r$/, "");
   const lead = valuePart.slice(0, valuePart.length - valuePart.trimStart().length);
