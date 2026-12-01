@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, type ComponentType } from "react";
 import { Link } from "wouter";
 import { useQueryClient, useIsFetching } from "@tanstack/react-query";
-import { FileText, Globe, Keyboard, ListChecks, ListTodo, LogOut, RefreshCw, SettingsIcon, TerminalSquare } from "lucide-react";
+import { FileText, Globe, Keyboard, ListChecks, ListTodo, LogOut, RefreshCw, SettingsIcon } from "lucide-react";
 import AboutModal from "@/components/about-modal";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -14,14 +14,14 @@ import { cn } from "@/lib/utils";
 import FleetPage from "@/pages/fleet";
 
 const TasksPage = lazy(() => import("@/pages/tasks"));
-const CrontabPage = lazy(() => import("@/pages/crontab"));
 const LogsPage = lazy(() => import("@/pages/logs"));
 const SettingsPage = lazy(() => import("@/pages/settings"));
 
+// 4.0: the Crontab tab is gone (Invariant R). Tasks — the Crontab Builder —
+// is the home tab; Fleet stays read-only.
 export const TABS: { id: string; label: string; icon: ComponentType<{ className?: string }>; component: ComponentType }[] = [
-  { id: "fleet", label: "Fleet", icon: Globe, component: FleetPage },
-  { id: "crontab", label: "Crontab", icon: TerminalSquare, component: CrontabPage },
   { id: "tasks", label: "Tasks", icon: ListChecks, component: TasksPage },
+  { id: "fleet", label: "Fleet", icon: Globe, component: FleetPage },
   { id: "logs", label: "Logs", icon: FileText, component: LogsPage },
   { id: "settings", label: "Settings", icon: SettingsIcon, component: SettingsPage },
 ];

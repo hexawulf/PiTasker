@@ -1,21 +1,21 @@
-// The crontab itself: view (every line, as written), import/export, validate,
-// backups and restore. Writes take ?dryRun=1 / ?expectedHash= like the task routes.
-import express, { type Request } from "express";
+// The crontab itself — read only (Invariant R, 4.0). Every line, as written,
+// plus the drift check. The write routes (import, export, backups, restore)
+// are gone: PiTasker never writes a crontab. The Builder's preview (B2) becomes
+// the raw view.
+import express from "express";
 import { describeCron } from "@shared/cron";
-import { cachedCrontab, invalidateCrontabCache } from "../crontab/cache";
+import { cachedCrontab } from "../crontab/cache";
 import { listJobs } from "../crontab/document";
-import { listBackups, mutateCrontab, readBackup, readCrontab } from "../crontab/store";
-import { cronStates, doubleRuns, exportToCrontab, importFromCrontab, jobForTask } from "../crontab/sync";
+import { readCrontab } from "../crontab/store";
+import { cronStates, doubleRuns, jobForTask } from "../crontab/sync";
 import { isAuthenticated } from "../middleware/authMiddleware";
 import { storage } from "../storage";
-import { wrapWith, writeOpts as baseWriteOpts } from "./http";
+import { wrapWith } from "./http";
 
 const router = express.Router();
 router.use(isAuthenticated);
 
 const wrap = wrapWith("crontab");
-/** Crontab writes also accept dryRun / expectedHash in the JSON body. */
-const writeOpts = (req: Request) => baseWriteOpts(req, { body: true });
 
 /** Every line with its kind; job lines carry their id, description and linked task. */
 router.get(
@@ -50,27 +50,6 @@ router.get(
   }),
 );
 
-router.post(
-  "/import",
-  wrap(async (req, res) => {
-    const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((x: unknown) => typeof x === "string") : undefined;
-    invalidateCrontabCache();
-    const r = await importFromCrontab({ ids, dryRun: writeOpts(req).dryRun });
-    res.json(r);
-  }),
-);
-
-router.post(
-  "/export",
-  wrap(async (req, res) => {
-    const opts = writeOpts(req);
-    const taskIds = Array.isArray(req.body?.taskIds) ? req.body.taskIds.map(Number).filter(Number.isInteger) : undefined;
-    const r = await exportToCrontab({ ...opts, taskIds });
-    if (!opts.dryRun) invalidateCrontabCache();
-    res.json({ dryRun: Boolean(opts.dryRun), changed: r.changed, written: r.written, before: r.before, after: r.after, hash: r.beforeHash, exported: r.exported, unchanged: r.unchanged, skipped: r.skipped, backup: r.backup });
-  }),
-);
-
 router.get(
   "/validate",
   wrap(async (_req, res) => {
@@ -90,35 +69,6 @@ router.get(
     }
     for (const d of doubleRuns(doc, tasks)) discrepancies.push({ type: "runs_twice", taskId: d.taskId, details: `PiTasker and the crontab both run this command: ${d.line}` });
     res.json({ isValid: discrepancies.length === 0, discrepancies });
-  }),
-);
-
-router.get(
-  "/backups",
-  wrap(async (_req, res) => {
-    res.json(listBackups());
-  }),
-);
-
-router.get(
-  "/backups/:name",
-  wrap(async (req, res) => {
-    const name = req.params.name;
-    if (typeof name !== "string") return res.status(404).json({ message: "Backup not found" });
-    res.json({ name, text: readBackup(name) });
-  }),
-);
-
-router.post(
-  "/backups/:name/restore",
-  wrap(async (req, res) => {
-    const name = req.params.name;
-    if (typeof name !== "string") return res.status(404).json({ message: "Backup not found" });
-    const text = readBackup(name);
-    const opts = writeOpts(req);
-    const r = await mutateCrontab(() => text, opts);
-    if (!opts.dryRun) invalidateCrontabCache();
-    res.json({ dryRun: Boolean(opts.dryRun), changed: r.changed, written: r.written, before: r.before, after: r.after, hash: r.beforeHash, backup: r.backup });
   }),
 );
 

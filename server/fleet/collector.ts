@@ -10,7 +10,7 @@
 //   /etc/cron.{hourly,daily,weekly,monthly} → run-parts scripts
 //   systemctl [--user] list-timers --all -o json + two `systemctl show` calls
 //   journalctl (cron, 2 days, short-unix, CMD lines only) → last start per command
-//   git --no-optional-locks -C /home/zk/bin rev-parse / status / ls-files → bin HEAD, tracked, dirty
+//   git --no-optional-locks -C ~/bin rev-parse / status / ls-files → bin HEAD, tracked, dirty
 //
 // A failing source adds an entry to errors[]; the snapshot still comes back.
 // Every command, line and env value is redacted here, before it leaves.
@@ -19,9 +19,10 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { isValidTimeZone, nextRuns } from "@shared/cron";
-import type { CrontabSource, Entry, EnvLine, FileSource, RunPartsSource, ScriptInfo, Snapshot, TimerSource } from "@shared/fleet";
+import type { CrontabSource, Entry, EnvLine, FileSource, RunPartsSource, ScriptInfo, Snapshot, SourceLine, TimerSource } from "@shared/fleet";
+import { SNAPSHOT_MAX_BYTES } from "@shared/fleet-limits";
 import { parseCrontab, type CronLine } from "../crontab/document";
-import { redact, redactEnv } from "./redact";
+import { redact, redactCronLine, redactEnv } from "./redact";
 import { fleetPaths, runTool, type FleetPaths } from "./tools";
 
 export type CollectOptions = { paths?: FleetPaths; now?: Date; version: string };
@@ -137,7 +138,7 @@ export function scriptInfo(p: string, binDir: string, bin: BinState | null): Scr
 
 /**
  * journalctl -o short-unix lines → user → command → newest start (ms):
- *   "1790641141.096707 myhost CRON[641478]: (zk) CMD (/home/zk/bin/x.sh >> …)"
+ *   "1790641141.096707 myhost CRON[641478]: (user) CMD (~/bin/x.sh >> …)"
  * Lines that aren't a cron CMD (pam_unix, "-- Boot …", garbage) are skipped.
  */
 const JOURNAL_CMD = /^(\d{1,12})\.(\d{1,6}) \S+ [^:\s]+: \(([^)\s]+)\) CMD \((.*)\)$/;
@@ -233,9 +234,9 @@ export function crontabEntries(sourceKey: string, text: string, system: boolean,
     const sp = scriptPath(l.command!, homeOf(user, ctx.paths));
     const e: Entry = {
       id: sha256(`${sourceKey}\0${l.raw}\0${n}`).slice(0, 16),
-      line: redact(l.raw).slice(0, 4000),
+      line: redactCronLine(l.raw).slice(0, 4000),
       schedule: l.schedule!,
-      command: redact(l.command!).slice(0, 4000),
+      command: redactCronLine(l.command!).slice(0, 4000),
       disabled,
       nextRuns: disabled ? [] : nextRuns(l.schedule!, zone ?? ctx.tz, 3, ctx.now).map((d) => d.toISOString()),
     };
@@ -251,6 +252,55 @@ export function crontabEntries(sourceKey: string, text: string, system: boolean,
   return { entries, envLines };
 }
 
+/**
+ * The redacted text of one crontab line (4.0). Env lines redact their value
+ * exactly like envLines (redactEnv: name-aware, case-insensitive, spacing
+ * tolerant — `db_pass=hunter2` and `HOOK_AUTH = s3cret` are caught here, where
+ * the generic line rules would miss them). Every other line — jobs, comments,
+ * markers, commented-out jobs, unparsable lines — goes through redactCronLine(),
+ * like entries[].line: a commented-out secret (`#db_pass=hunter2`) is still a
+ * secret, and an active job is redacted exactly like its disabled form. When
+ * nothing is redacted the raw line comes back byte-identical.
+ */
+export function redactedLineText(l: CronLine): string {
+  if (l.kind !== "env") return redactCronLine(l.raw);
+  const eq = l.raw.indexOf("=");
+  const valuePart = l.raw.slice(eq + 1).replace(/\r$/, "");
+  const lead = valuePart.slice(0, valuePart.length - valuePart.trimStart().length);
+  const rest = valuePart.slice(lead.length);
+  const value = rest.trim();
+  const red = redactEnv(l.envName!, value);
+  if (red === value) return l.raw;
+  return `${l.raw.slice(0, eq + 1)}${lead}${red}${rest.slice(value.length)}${valuePart.endsWith("\r") ? "\r" : ""}`;
+}
+
+/**
+ * The ordered raw lines of a crontab (4.0): every line — jobs, env lines,
+ * comments, blanks — classified job|env|comment|blank, redacted, plus whether
+ * the text ends with a newline, so the Builder rebuilds the file byte for
+ * byte. A commented-out job is a "job" line (its text carries the `#`); markers
+ * and unparsable lines are "comment". Uses the same parser as the hub
+ * (server/crontab/document.ts).
+ */
+export function crontabLines(text: string, system: boolean): { lines: SourceLine[]; trailingNewline: boolean } {
+  const doc = parseCrontab(text, { system });
+  const kind = (k: CronLine["kind"]): SourceLine["kind"] =>
+    k === "job" || k === "disabled" ? "job" : k === "env" ? "env" : k === "blank" ? "blank" : "comment";
+  return {
+    lines: doc.lines.map((l) => ({ kind: kind(l.kind), text: redactedLineText(l) })),
+    trailingNewline: doc.trailingNewline,
+  };
+}
+
+/**
+ * lines[] only when it can represent the WHOLE file: at most 2000 lines and no
+ * line over the schema's 4000-char cap (a truncated line would look complete
+ * and could be installed cut off). Otherwise null: no lines at all, as 3.x.
+ */
+export function sourceLines(doc: { lines: SourceLine[]; trailingNewline: boolean }): { lines: SourceLine[]; trailingNewline: boolean } | null {
+  return doc.lines.length <= 2000 && doc.lines.every((l) => l.text.length <= 4000) ? doc : null;
+}
+
 async function zkCrontab(ctx: Ctx): Promise<CrontabSource> {
   let text = "";
   try {
@@ -260,7 +310,9 @@ async function zkCrontab(ctx: Ctx): Promise<CrontabSource> {
     if (!/no crontab for/i.test(err.stderr ?? "")) throw e;
   }
   const { entries, envLines } = crontabEntries(`crontab:${ctx.paths.user}`, text, false, ctx.paths.user, ctx);
-  return { kind: "crontab", owner: "zk", hash: sha256(text), envLines, entries };
+  const doc = crontabLines(text, false);
+  // lines[] only when it is the whole file (see sourceLines).
+  return { kind: "crontab", owner: "zk", hash: sha256(text), envLines, entries, ...(sourceLines(doc) ?? {}) };
 }
 
 async function rootCrontab(ctx: Ctx): Promise<CrontabSource> {
@@ -272,7 +324,8 @@ async function rootCrontab(ctx: Ctx): Promise<CrontabSource> {
   }
   const text = await fs.promises.readFile(ctx.paths.rootSnapshot, "utf8");
   const { entries, envLines } = crontabEntries("crontab:root", text, false, "root", ctx);
-  return { kind: "crontab", owner: "root", hash: sha256(text), snapshotAt: st.mtime.toISOString(), envLines, entries };
+  const doc = crontabLines(text, false);
+  return { kind: "crontab", owner: "root", hash: sha256(text), snapshotAt: st.mtime.toISOString(), envLines, entries, ...(sourceLines(doc) ?? {}) };
 }
 
 async function systemFiles(ctx: Ctx): Promise<FileSource[]> {
@@ -443,7 +496,7 @@ export async function collectSnapshot(opts: CollectOptions): Promise<Snapshot> {
     guard("user timers", () => timers("user", ctx), [] as TimerSource[]),
   ]);
 
-  return {
+  return fitSnapshot({
     host: os.hostname().slice(0, 128),
     tz,
     generatedAt: now.toISOString(),
@@ -451,6 +504,25 @@ export async function collectSnapshot(opts: CollectOptions): Promise<Snapshot> {
     bin: bin ? { head: bin.head, dirty: bin.dirty, path: paths.binDir } : null,
     sources: [...(zk ? [zk] : []), ...(root ? [root] : []), ...files, ...parts, ...sysTimers, ...userTimers],
     errors,
+  });
+}
+
+/**
+ * lines[] roughly doubles a crontab's share of the snapshot (every job is in
+ * entries[] and lines[]). If the whole snapshot would exceed the hub's cap,
+ * drop lines[] (and trailingNewline) from every crontab source: the node then
+ * looks like a 3.x agent (no Builder rebuild) instead of failing as a whole.
+ */
+export function fitSnapshot(snap: Snapshot, maxBytes = SNAPSHOT_MAX_BYTES): Snapshot {
+  if (Buffer.byteLength(JSON.stringify(snap), "utf8") <= maxBytes) return snap;
+  return {
+    ...snap,
+    sources: snap.sources.map((s) => {
+      if (s.kind !== "crontab" || !s.lines) return s;
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- dropped on purpose
+      const { lines, trailingNewline, ...rest } = s;
+      return rest;
+    }),
   };
 }
 

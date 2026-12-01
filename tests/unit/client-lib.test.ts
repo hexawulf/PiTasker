@@ -45,11 +45,11 @@ describe("shortcuts", () => {
   const ctx = { typing: false, dialogOpen: false };
   it("g-sequences go to tabs", () => {
     expect(resolveKey(k("g"), null, ctx)).toEqual({ action: null, pending: "g" });
-    expect(resolveKey(k("c"), "g", ctx).action).toBe("go-crontab");
     expect(resolveKey(k("t"), "g", ctx).action).toBe("go-tasks");
+    expect(resolveKey(k("f"), "g", ctx).action).toBe("go-fleet");
+    expect(resolveKey(k("c"), "g", ctx)).toEqual({ action: null, pending: null });
   });
   it("single keys, help, and nothing while typing or in a dialog", () => {
-    expect(resolveKey(k("n"), null, ctx).action).toBe("new-task");
     expect(resolveKey(k("/"), null, ctx).action).toBe("search");
     expect(resolveKey(k("?", { shiftKey: true }), null, ctx).action).toBe("help");
     expect(resolveKey(k("n"), null, { typing: true, dialogOpen: false }).action).toBeNull();

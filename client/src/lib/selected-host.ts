@@ -31,7 +31,8 @@ export function selectedHost(search: string, stored: string | null): string {
   return stored ?? HUB_ID;
 }
 
-/** The Tasks URL for a node (the hub has no parameter). */
+/** The Tasks URL for a node. The hub is explicit too: a bare /tasks would let
+ * the Builder open the node stored in localStorage instead (B2 review r7 #1). */
 export function tasksHref(id: string): string {
-  return id === HUB_ID ? "/tasks" : `/tasks?host=${encodeURIComponent(id)}`;
+  return `/tasks?host=${encodeURIComponent(id)}`;
 }

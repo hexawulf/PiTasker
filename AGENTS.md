@@ -1,8 +1,10 @@
 # PiTasker — agent instructions
 
-PiTasker edits a real user's crontab and runs shell commands. Treat both as
-production: the hand-curated crontab on the production host must survive
-every change.
+PiTasker is **read-only everywhere** (Invariant R, 4.0): it never writes a
+crontab, never imports a scheduler, and never runs a job command, on any host —
+the hub included. Its output is text the operator downloads or copies and
+installs themselves. Treat the live crontabs as production data you may only
+read.
 
 ## Commands
 
@@ -16,7 +18,7 @@ PITASKER_TEST_PG_URL=… npm run test:e2e     # PW_CHROMIUM=/path/to/chrome if b
 PITASKER_TEST_PG_URL=… npm run screenshots  # refresh README screenshots from demo data
 npm run build                      # client + server + dist/agent.mjs
 npm run test:install               # installer tests (stubs; no root)
-npm run check:shell                # shellcheck
+npm run check:shell                # shellcheck (SHELLCHECK_OPTS='-S warning' is set in package.json)
 npm run db:generate                # after editing shared/schema.ts (then review the SQL)
 npm run db:migrate | db:status     # never `drizzle-kit push` against a real database
 ```
@@ -27,37 +29,47 @@ npm run db:migrate | db:status     # never `drizzle-kit push` against a real dat
   the fake (`tests/fakes/crontab`, `FAKE_CRONTAB_FILE`) and scratch
   databases (`pitasker_test_*`, `pitasker_e2e`). The code enforces this
   under `VITEST` / `PITASKER_E2E`; don't weaken those guards.
-- **Crontab edits go through `server/crontab/`.** `document.ts` keeps every
-  line byte-for-byte; add operations there (pure functions on the doc), and
-  write via `mutateCrontab()` (lock, dry run, expected hash, backup,
-  read-back, restore). Never build crontab text by joining parsed entries,
-  never pipe through a shell. Add a round-trip test for any new line shape.
-- **One runner per task**: `isSystemManaged` true = the crontab runs it,
-  false = PiTasker. Every route that changes a task calls
-  `taskScheduler.sync()`/`unschedule()`; keep the order in
-  `server/routes/tasks.ts` (header comment) so a failed crontab write
-  never leaves a task running twice or not at all.
+- **Invariant R (4.0): nothing in `server/` writes a crontab, imports a
+  scheduler (`node-cron` is gone from the project), or runs a job command.**
+  The guard tests prove it and fail the build if a change reintroduces any of
+  it: `tests/unit/invariant-r.test.ts` (static scan + the `runTool` argv
+  allowlist), `tests/setup/crontab-spy.ts` (any crontab call that is not
+  exactly `-l` fails the suite), and the non-GET route allowlist in
+  `tests/unit/route-auth.test.ts`. Never weaken a guard test to make
+  something pass — stop and reconsider the change instead.
+- **The only program `server/` may run is through `runTool()`**
+  (`server/fleet/tools.ts`): execFile, fixed argv, and a read-only allowlist
+  (`crontab -l`, `journalctl`, `systemctl list-timers`, `timedatectl show`,
+  `git ls-files`/`status`/`rev-parse` in the bin checkout). Add a program by
+  extending the allowlist, never by importing `child_process` elsewhere.
+- **The Builder produces text; the operator installs it.** Crontab edits are
+  generated in the browser, saved as hub-side drafts, and installed by a
+  snippet the operator runs. Never rebuild a crontab on the server.
 - **Every `/api` route needs `isAuthenticated`** except `POST /api/auth/login`,
   `POST /api/auth/firebase-login`, and `GET /api/auth/config`;
-  `tests/unit/route-auth.test.ts` fails otherwise. State-changing requests
-  are JSON (`sameOrigin`).
+  `tests/unit/route-auth.test.ts` fails otherwise — and it also fails when a
+  new non-GET route appears that is not on its short allowlist (auth; drafts).
+  State-changing requests are JSON (`sameOrigin`).
 - **The fleet view is read-only (P3).** The agent (`server/agent/`) has
   exactly `GET /api/agent/health` and `GET /api/agent/cron`, no request
   parameters, no write code; `/api/fleet*` routes are GET only (the
   route-auth test checks). The collector runs programs only through
-  `runTool()` (execFile, fixed argv) and redacts before returning. Never
-  add sudo, a sudoers rule, or `NoNewPrivileges=` (or an option that
-  implies it) to the agent unit — setgid `crontab -l` needs it absent.
+  `runTool()` and redacts before returning; a line holding `[REDACTED]` is
+  locked in the Builder. Never add sudo, a sudoers rule, or
+  `NoNewPrivileges=` (or an option that implies it) to the agent unit —
+  setgid `crontab -l` needs it absent. The redactor
+  (`server/fleet/redact.ts`) fails closed: never add a lookup or allowlist
+  exception, and never make a rule weaker.
 - `dist/agent.mjs` must stay self-contained (node: built-ins only):
   import only types from `shared/fleet.ts` in agent code; the build fails otherwise.
-- Jobs run with `jobEnv()` — never pass `process.env` (secrets) to them.
+- The runner and the crontab writer are **removed** (4.0); the `tasks` /
+  `task_runs` tables are retired (one-time JSON export at startup; migration
+  4.1 drops them). Don't add code that writes to them.
 - Schema changes: edit `shared/schema.ts`, `npm run db:generate`, commit
   the SQL + snapshot; never edit an applied migration.
 - UI: PiDeck 2.0 design language — tokens in `client/src/index.css`,
-  primitives in `components/ui`,
-  `ConfirmDialog` for anything destructive, the diff dialog (`useCrontabWrite`)
-  for anything that writes the crontab. Keep 390 px free of horizontal scroll
-  and axe clean (E2E checks both).
+  primitives in `components/ui`, `ConfirmDialog` for anything destructive.
+  Keep 390 px free of horizontal scroll and axe clean (E2E checks both).
 - Commit messages: conventional (`fix(scope): …`), say why. Don't bump the
   version, tag or deploy unless asked; releases are done from the CLI.
 
@@ -65,4 +77,6 @@ npm run db:migrate | db:status     # never `drizzle-kit push` against a real dat
 
 pm2 app `pitasker` runs `dist/index.js` from the production checkout;
 building in that checkout deploys. See the rollout steps in the CHANGELOG
-entry for the release.
+entry for the release. 4.0 adds no install step of its own: after deploying
+the hub, apply any crontab changes you built with the snippet PiTasker
+generated for you.

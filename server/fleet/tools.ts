@@ -1,13 +1,18 @@
-// The only way the fleet collector runs a program: execFile with a fixed argv
-// (never a shell, never a path or argument from a request), a timeout and an
-// output cap.
+// The only way server code runs a program: execFile with a fixed argv (never
+// a shell, never a path or argument from a request), a timeout, an output cap
+// and the READ_ONLY_ARGV allowlist below (Invariant R). Every child_process
+// import in server/ lives here; the guard test in tests/unit/invariant-r.test.ts
+// fails if another module imports child_process.
 //
 // Tests (VITEST / PITASKER_E2E set): systemctl, journalctl, timedatectl and
 // crontab must resolve to a file inside PITASKER_FAKE_BIN_DIR (the fakes in
 // tests/fakes/), and the fixture paths (PITASKER_ETC_DIR, PITASKER_BIN_DIR,
 // PITASKER_ROOT_CRON_SNAPSHOT) must not be the real ones — otherwise the
 // collector refuses to run. git is allowed (it only reads the scratch bin repo).
-import { execFile } from "child_process";
+// The DEFAULT import, so the suite-wide crontab spy (tests/setup/crontab-spy.ts)
+// can patch module.exports.execFile and be seen by this module: named ESM
+// bindings are snapshot at import time and would bypass the spy.
+import cp from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -18,7 +23,7 @@ export type FleetPaths = {
   etcDir: string;
   binDir: string;
   rootSnapshot: string;
-  /** zk's home (the parent of binDir): ~ and $HOME in zk's jobs. */
+  /** The user's home (the parent of binDir): ~ and $HOME in their jobs. */
   homeDir: string;
   user: string;
   uid: number;
@@ -43,7 +48,7 @@ export function fleetPaths(env: NodeJS.ProcessEnv = process.env): FleetPaths {
   if (testMode()) {
     const real = [
       ["PITASKER_ETC_DIR", p.etcDir, (v: string) => path.resolve(v) === "/etc"],
-      // The real bin dir only (a checkout under /home/zk must still be able to run the E2E fixtures).
+      // The real bin dir only (a checkout in the running user's home must still be able to run the E2E fixtures).
       ["PITASKER_BIN_DIR", p.binDir, (v: string) => within(v, path.join(os.userInfo().homedir, "bin"))],
       ["PITASKER_ROOT_CRON_SNAPSHOT", p.rootSnapshot, (v: string) => within(v, "/var/lib/pitasker")],
     ] as const;
@@ -99,8 +104,59 @@ export class ToolError extends Error {
 
 export type RunOpts = { timeoutMs?: number; maxBytes?: number; env?: NodeJS.ProcessEnv };
 
+/**
+ * Invariant R, enforced at the only exec point: every program server code may
+ * run, and the only argv it may be given. `crontab` may ONLY list; `systemctl`
+ * may only list timers; `git` may only read ls-files/status/rev-parse (the
+ * callers prefix their own flags, and FLAGS_WITH_VALUE keeps the parser from
+ * mistaking a flag's value for the subcommand). Anything else — or a new program — is refused here,
+ * before anything is spawned. The guard test in tests/unit/invariant-r.test.ts
+ * fails on any server module that imports child_process directly.
+ */
+/**
+ * Flags that take a separate value (so the value must not be mistaken for the
+ * subcommand). Anything not listed here is treated as a valueless flag.
+ */
+const FLAGS_WITH_VALUE: Record<string, Set<string>> = {
+  // -M/--machine take a host (or user@host): without them the parser would
+  // mistake the machine name for the subcommand (B2 review r7 #5)
+  systemctl: new Set(["-p", "-t", "-H", "--host", "-M", "--machine"]),
+  git: new Set(["-C", "--git-dir", "--work-tree"]),
+};
+
+/** The subcommand: the first argument that is neither a flag nor a known flag's value. */
+function subcommand(name: string, argv: readonly string[]): string {
+  const valueFlags = FLAGS_WITH_VALUE[name] ?? new Set();
+  let i = 0;
+  while (i < argv.length) {
+    const a = argv[i];
+    if (valueFlags.has(a)) i += 2;
+    else if (a.startsWith("-")) i += 1;
+    else return a;
+  }
+  return "";
+}
+
+export const READ_ONLY_ARGV: Record<string, (argv: readonly string[]) => boolean> = {
+  crontab: (a) => a.length === 1 && a[0] === "-l",
+  // a journal QUERY only: every mutator is refused (vacuum, rotate, flush,
+  // setup-keys, sync, [smart-]relinquish-var, update-catalog — r3 minor 5)
+  journalctl: (a) => !a.some((x) => /^--?(vacuum|rotate|flush|setup-keys|sync|relinquish-var|smart-relinquish-var|update-catalog)/.test(x)),
+  // list-timers (the schedule view) and show (timer unit properties) — both read-only queries
+  systemctl: (a) => ["list-timers", "show"].includes(subcommand("systemctl", a)),
+  timedatectl: (a) => a[0] === "show" && a.includes("Timezone"),
+  // no config or exec overrides before the subcommand: `-c core.fsmonitor=<cmd>`
+  // (attached or not), --config-env and --exec-path can make git run a program
+  // (B2 review r4 minor 3)
+  git: (a) => !a.some((x) => /^(-c|--config-env|--exec-path)/.test(x)) && ["ls-files", "status", "rev-parse"].includes(subcommand("git", a)),
+};
+
 /** execFile(name, argv) → stdout. Rejects with ToolError (exit code + first stderr line). */
 export function runTool(name: string, argv: readonly string[], opts: RunOpts = {}): Promise<string> {
+  const allowed = READ_ONLY_ARGV[name];
+  if (!allowed || !allowed(argv)) {
+    return Promise.reject(new Error(`refusing to run ${name} ${argv.join(" ")}: not a read-only tool call (Invariant R)`));
+  }
   let bin: string;
   try {
     bin = toolPath(name);
@@ -108,7 +164,7 @@ export function runTool(name: string, argv: readonly string[], opts: RunOpts = {
     return Promise.reject(e);
   }
   return new Promise((resolve, reject) => {
-    execFile(
+    cp.execFile(
       bin,
       [...argv],
       {

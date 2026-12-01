@@ -1,4 +1,4 @@
-import { pgTable, text, serial, integer, boolean, timestamp, varchar, json, index } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, boolean, timestamp, varchar, json, jsonb, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { CONTROL_CHARS, parseCron } from "./cron";
 
@@ -12,9 +12,9 @@ export const users = pgTable("users", {
 });
 
 /**
- * A task is run by exactly one runner:
- *   isSystemManaged = true  → the user's crontab runs it (PiTasker only keeps the line in sync)
- *   isSystemManaged = false → PiTasker's scheduler runs it (node-cron, host time zone)
+ * RETIRED in 4.0 (Invariant R): PiTasker no longer schedules or runs tasks;
+ * the live crontab is the source of truth. The rows stay for the one-time JSON
+ * export at startup; migration 4.1 drops both tables.
  */
 export const tasks = pgTable("tasks", {
   id: serial("id").primaryKey(),
@@ -34,7 +34,7 @@ export const tasks = pgTable("tasks", {
   isSystemManaged: boolean("is_system_managed").default(true),
 });
 
-/** One row per run PiTasker started (scheduled or manual). Newest RUNS_KEEP per task are kept. */
+/** One run PiTasker started while the runner existed (retired with it in 4.0). Kept for the legacy export; 4.1 drops it. */
 export const taskRuns = pgTable(
   "task_runs",
   {
@@ -67,6 +67,24 @@ export const session = pgTable(
   (t) => [index("IDX_session_expire").on(t.expire)],
 );
 
+/**
+ * A Crontab Builder draft, one per node × owner (4.0). `doc` is the builder
+ * document; `baseHash` is the crontab hash it was loaded from, so the install
+ * snippet can refuse when the live crontab changed since. Drafts live on the
+ * hub only and never reach a node (Invariant R).
+ */
+export const drafts = pgTable(
+  "drafts",
+  {
+    node: text("node").notNull(),
+    owner: text("owner").notNull(),
+    baseHash: text("base_hash").notNull(),
+    doc: jsonb("doc").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("drafts_node_owner_key").on(t.node, t.owner)],
+);
+
 export const RUNS_KEEP = 50;
 
 // ─── Validation ────────────────────────────────────────────────────────────
@@ -93,12 +111,13 @@ export const taskNameSchema = z
   .max(100, "Task name must be less than 100 characters")
   .refine((v) => !CONTROL_CHARS.test(v) && !v.includes("\t"), "Task name must not contain control characters");
 
+/** The shape of a row in the retired tasks table (validated the same way the 3.x editor did). */
 export const taskInputSchema = z
   .object({
     name: taskNameSchema,
     cronSchedule: cronScheduleSchema,
     command: commandSchema,
-    /** true = the crontab runs it (default), false = PiTasker runs it. */
+    /** true = the crontab ran it (default), false = PiTasker's runner did (removed in 4.0). */
     isSystemManaged: z.boolean().optional().default(true),
   })
   .superRefine((t, ctx) => {
@@ -120,12 +139,39 @@ export const insertUserSchema = z.object({ username: z.string().min(1), password
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
-export type TaskInput = z.input<typeof taskInputSchema>;
 export type InsertTask = typeof tasks.$inferInsert;
 export type UpdateTask = Partial<Omit<typeof tasks.$inferInsert, "id">>;
 export type Task = typeof tasks.$inferSelect;
 export type TaskRun = typeof taskRuns.$inferSelect;
-export type RunStatus = "running" | "success" | "failed" | "timeout" | "interrupted";
+export type Draft = typeof drafts.$inferSelect;
+
+/** The Builder's draft document (jsonb in the drafts table): the rows as written. */
+const draftLineSchema = z
+  .object({ kind: z.enum(["job", "env", "comment", "blank"]), text: z.string().max(4000) })
+  .strict()
+  .refine((l) => l.kind === "blank" || l.text.length > 0, { message: "only blank rows may be empty" })
+  .refine((l) => !/[\r\n]/.test(l.text.replace(/\r$/, "")), { message: "a row is one line" }); // a single trailing \r is a CRLF file, not a second line
+
+export const draftDocSchema = z
+  .object({
+    lines: z.array(draftLineSchema).max(2000),
+    trailingNewline: z.boolean(),
+  })
+  .strict();
+
+export const DRAFT_NODE_RE = /^[a-z0-9-]{1,32}$/; // a fleet host id ("local" = the hub)
+export const DRAFT_OWNERS = ["zk", "root"] as const;
+
+/** PUT /api/drafts/:node/:owner — the only new write route of 4.0. */
+export const draftPutSchema = z
+  .object({
+    /** sha256 of the crontab the draft was loaded from ("" for a new blank one). */
+    baseHash: z.string().regex(/^[0-9a-f]{64}$|^$/, "baseHash must be a sha256 hex string or empty"),
+    doc: draftDocSchema,
+  })
+  .strict();
+
+export type DraftDoc = z.infer<typeof draftDocSchema>;
 
 /** What GET /api/tasks returns per task: the row plus where it stands. */
 export type TaskView = Task & {

@@ -38,7 +38,7 @@ mkdir -p "$E2E"; chmod 700 "$E2E"
 cd "$ROOT"
 npx vite build --outDir "$OUT/public" --emptyOutDir >"$E2E/build.log" 2>&1
 npx esbuild server/index.ts --platform=node --packages=external --bundle --format=esm --outdir="$OUT" >>"$E2E/build.log" 2>&1
-PITASKER_E2E=1 PITASKER_E2E_AGENT_VERSION=2.4.2 node scripts/build-agent.mjs --outdir "$OUT" >>"$E2E/build.log" 2>&1
+PITASKER_E2E=1 PITASKER_E2E_AGENT_VERSION=3.1.0 node scripts/build-agent.mjs --outdir "$OUT" >>"$E2E/build.log" 2>&1
 
 # Fake crontab, state, logs, a bin.git with one committed script.
 mkdir -p "$E2E/fake-bin" "$E2E/state" "$E2E/logs"
@@ -68,13 +68,26 @@ DATABASE_URL="$DB_URL" PITASKER_ADMIN_PASSWORD="$(cat "$E2E/password")" npx tsx 
 
 # ── Fleet: fixture hosts and agents (never the real system) ──────────────
 FLEET="$E2E/fleet"
+# README screenshots: the fixture hosts' paths show in the UI (script picker,
+# Fleet), so they live under a neutral directory, never this clone's path
+# (a fresh mktemp dir: nothing that exists is ever removed or written into)
+# Playwright stops this script with SIGKILL (no trap runs), so the dir is
+# recorded and the NEXT screenshot run removes the one it recorded.
+DEMO_FLEET=""
+if [ -n "${PITASKER_SCREENSHOT_HOSTNAME:-}" ]; then
+  prev="$(cat "$E2E/demo-fleet-dir" 2>/dev/null || true)"
+  case "$prev" in /tmp/pitasker-demo.??????) rm -rf "$prev" ;; esac
+  DEMO_FLEET="$(mktemp -d /tmp/pitasker-demo.XXXXXX)"
+  FLEET="$DEMO_FLEET"
+  printf '%s\n' "$DEMO_FLEET" > "$E2E/demo-fleet-dir"
+fi
 rm -rf "$FLEET" "$E2E/state/fleet"
 mkdir -p "$FLEET" "$E2E/state/fleet"
 fixture_env() { node "$ROOT/tests/fleet/materialize.mjs" "$1" "$FLEET/$1"; }
 AGENT_TOKEN="e2e-fleet-agent-token-test-only-0123456789abcdef"
 AGENT_HASH="$(printf '%s' "$AGENT_TOKEN" | sha256sum | cut -d' ' -f1)"
 AGENT_PIDS=()
-trap 'kill "${AGENT_PIDS[@]}" 2>/dev/null' EXIT INT TERM
+trap 'kill "${AGENT_PIDS[@]}" 2>/dev/null; if [ -n "$DEMO_FLEET" ]; then rm -rf "$DEMO_FLEET"; fi' EXIT INT TERM
 start_agent() { # start_agent FIXTURE PORT
   local envs=()
   mapfile -t envs < <(fixture_env "$1")
@@ -96,16 +109,24 @@ chmod 600 "$E2E/state/fleet/delta.json"
 kill "${AGENT_PIDS[-1]}"; unset 'AGENT_PIDS[-1]'
 mapfile -t HUB_FLEET < <(fixture_env alpha | grep -Ev '^(FAKE_CRONTAB_FILE|PITASKER_BIN_DIR)=')
 
+# the hub's crontab calls of THIS run only: the global teardown
+# (tests/e2e/global-teardown.ts) fails the run unless every one is `crontab -l`
+: > "$E2E/crontab.log"
+# README screenshots: a neutral host name for the hub (tests/screenshots/hostname-shim.cjs)
+SHIM=()
+if [ -n "${PITASKER_SCREENSHOT_HOSTNAME:-}" ]; then
+  SHIM=(NODE_OPTIONS="--require $ROOT/tests/screenshots/hostname-shim.cjs" PITASKER_SCREENSHOT_HOSTNAME="$PITASKER_SCREENSHOT_HOSTNAME")
+fi
 echo "serving dist-e2e on :$PORT (fake crontab: $E2E/crontab; fleet agents on :5028/:5029)"
-env PATH="$E2E/fake-bin:$PATH" FAKE_CRONTAB_FILE="$E2E/crontab" FAKE_CRONTAB_LOG="$E2E/crontab.log" \
-  PITASKER_CRONTAB_BIN="$E2E/fake-bin/crontab" PITASKER_E2E=1 PITASKER_STATE_DIR="$E2E/state" \
+env "${SHIM[@]}" PATH="$E2E/fake-bin:$PATH" FAKE_CRONTAB_FILE="$E2E/crontab" FAKE_CRONTAB_LOG="$E2E/crontab.log" \
+  PITASKER_E2E=1 PITASKER_STATE_DIR="$E2E/state" \
   PITASKER_BIN_DIR="$E2E/bin" LOG_DIR="$E2E/logs" PITASKER_TZ=Asia/Taipei \
   PITASKER_FAKE_BIN_DIR="$E2E/fake-bin" "${HUB_FLEET[@]}" \
   PITASKER_HOSTS="beta=http://127.0.0.1:5028,gamma=http://127.0.0.1:5029,delta=http://127.0.0.1:5030,badtoken=http://127.0.0.1:5028" \
   PITASKER_HOST_TOKEN_BETA="$AGENT_TOKEN" PITASKER_HOST_TOKEN_GAMMA="$AGENT_TOKEN" PITASKER_HOST_TOKEN_DELTA="$AGENT_TOKEN" \
   PITASKER_HOST_TOKEN_BADTOKEN="wrong-token-test-only-0123456789abcdef" \
   PITASKER_HOST_LABELS="beta=beta (Berlin),gamma=gamma (Singapore),delta=delta (offline),badtoken=bad token" \
-  PITASKER_HOST_PRODUCTION=gamma PITASKER_BIN_MASTER=beta PITASKER_TEST_HUB_VERSION=3.0.0 \
+  PITASKER_HOST_PRODUCTION=gamma PITASKER_BIN_MASTER=beta \
   NODE_ENV=production CSP_ENFORCE=true PORT="$PORT" HOST=127.0.0.1 DATABASE_URL="$DB_URL" \
   SESSION_SECRET="e2e-session-secret-test-only-0123456789abcdef" \
   node "$OUT/index.js"

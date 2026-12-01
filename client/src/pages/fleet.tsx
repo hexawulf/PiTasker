@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronDown, ExternalLink, RefreshCw, Search } from "lucide-react";
-import type { FleetHost, FleetResponse, HintKind } from "@shared/fleet";
+import { AlertTriangle, ChevronDown, PenLine, RefreshCw, Search } from "lucide-react";
+import type { CrontabSource, FleetHost, FleetResponse, HintKind } from "@shared/fleet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,7 +10,7 @@ import { useHostTimeZone } from "@/hooks/use-meta";
 import { useShortcutAction } from "@/shortcuts/use-shortcuts";
 import { api } from "@/lib/api";
 import { applyFilters, buildRows, filtersToSearch, FLEET_KEY, HINT_LABEL, parseFilters, UP, type Filters, type Row } from "@/lib/fleet";
-import { storeHost } from "@/lib/selected-host";
+import { storeHost, tasksHref } from "@/lib/selected-host";
 import { formatDateTime, formatRunTime, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -18,8 +18,9 @@ import { cn } from "@/lib/utils";
  * Fleet (P3, read-only): everything scheduled on every host — crontabs,
  * /etc/crontab, cron.d, run-parts and systemd timers — in each host's own
  * time zone, with cross-host hints. There is deliberately no edit, run,
- * delete or toggle control on this page; the hub's own user crontab links to
- * the Crontab tab, where editing lives.
+ * delete or toggle control on this page. 4.0: editing lives in no tab at all —
+ * the Crontab Builder (Tasks) lands in B2 and its output is installed by the
+ * operator, never by PiTasker (Invariant R).
  */
 
 const selectCls = "h-10 rounded-md border border-pi-border bg-pi-input px-2 text-sm text-pi-text";
@@ -106,11 +107,6 @@ function RowCard({ row, hubTz, showHost }: { row: Row; hubTz: string; showHost: 
           </dd>
         </div>
       </dl>
-      {row.editableHere && (
-        <Link href="/crontab" className="mt-2 inline-flex items-center gap-1 text-xs text-pi-accent-text underline-offset-2 hover:underline">
-          <ExternalLink className="h-3 w-3" aria-hidden /> Open in Crontab
-        </Link>
-      )}
     </li>
   );
 }
@@ -151,11 +147,6 @@ function JobsTable({ rows, hubTz }: { rows: Row[]; hubTz: string }) {
                 </td>
                 <td className="min-w-[12rem] max-w-[20rem] px-2.5 py-2">
                   <code className="break-all font-mono text-xs">{r.command}</code>
-                  {r.editableHere && (
-                    <Link href="/crontab" className="ml-2 text-xs text-pi-accent-text underline-offset-2 hover:underline">
-                      Crontab
-                    </Link>
-                  )}
                 </td>
                 <td className="px-2.5 py-2">
                   <div className="flex flex-wrap gap-1">
@@ -215,24 +206,37 @@ export function HostSection({ host, rows, hubTz, filtered }: { host: FleetHost; 
   }, [rows]);
   const errors = host.snapshot?.errors ?? [];
   const root = host.snapshot?.sources.find((s) => s.kind === "crontab" && s.owner === "root");
+  const crontabOwners = (host.snapshot?.sources ?? []).filter((s): s is CrontabSource => s.kind === "crontab").map((s) => s.owner);
   const down = !UP.has(host.status);
   if (filtered && rows.length === 0) return null;
   return (
     <section className={cn("rounded-xl border border-pi-border bg-pi-dark", down && "border-dashed")} aria-labelledby={`fleet-${host.id}`} data-testid="host-section" data-host={host.id}>
       <h3 id={`fleet-${host.id}`}>
-        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full flex-wrap items-center gap-2 rounded-t-xl bg-pi-card px-4 py-3 text-left">
-          <ChevronDown className={cn("h-4 w-4 transition-transform", !open && "-rotate-90")} aria-hidden />
-          <span className="font-semibold">{host.label}</span>
-          <span className="text-sm text-pi-text-muted">
-            {rows.length} job{rows.length === 1 ? "" : "s"} · {host.tz ?? ""}
-          </span>
-          {down && (
-            <span className={cn(pill, "border border-pi-error text-pi-error")}>
-              {STATUS[host.status].label}
-              {host.asOf ? ` · as of ${formatDateTime(host.asOf)}` : " · no data"}
+        <div className="flex w-full flex-wrap items-center gap-2 rounded-t-xl bg-pi-card px-4 py-3">
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left">
+            <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform", !open && "-rotate-90")} aria-hidden />
+            <span className="font-semibold">{host.label}</span>
+            <span className="text-sm text-pi-text-muted">
+              {rows.length} job{rows.length === 1 ? "" : "s"} · {host.tz ?? ""}
             </span>
-          )}
-        </button>
+            {down && (
+              <span className={cn(pill, "border border-pi-error text-pi-error")}>
+                {STATUS[host.status].label}
+                {host.asOf ? ` · as of ${formatDateTime(host.asOf)}` : " · no data"}
+              </span>
+            )}
+          </button>
+          {crontabOwners.map((o) => (
+            <Link
+              key={o}
+              href={o === "root" ? `${tasksHref(host.id)}&owner=root` : tasksHref(host.id)}
+              className={cn(pill, "border border-pi-border text-pi-text hover:border-pi-accent-text")}
+              data-testid="edit-in-builder"
+            >
+              <PenLine className="h-3 w-3" aria-hidden /> {o} crontab → Builder
+            </Link>
+          ))}
+        </div>
       </h3>
       {open && (
         <div className="space-y-3 p-3">

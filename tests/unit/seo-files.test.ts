@@ -13,7 +13,7 @@ import { createApp } from "../../server/app";
 const ROBOTS = "User-agent: *\nAllow: /\n\nSitemap: https://pitasker.dev/sitemap.xml\n";
 const SITEMAP_LOC = "https://pitasker.dev/";
 const DESCRIPTION =
-  "A web UI for the crontab on a Raspberry Pi or Linux server: see, edit and run jobs with a diff before every write, run history, and a fleet view.";
+  "A web UI for the crontab on a Raspberry Pi or Linux server: read every crontab across your fleet and build new ones — PiTasker never writes a crontab itself.";
 
 describe("client crawl files", () => {
   it("robots.txt allows crawling and names the sitemap", () => {

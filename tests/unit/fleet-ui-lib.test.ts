@@ -47,8 +47,8 @@ describe("fleet page model", () => {
       ["b", "zk", "daily 01:00"],
       ["b", "timer", "daily 00:00"],
     ]);
-    expect(rows[0]).toMatchObject({ editableHere: true, hints: [{ kind: "same-job" }] });
-    expect(rows[2]).toMatchObject({ editableHere: false, hostDown: true, hostTz: "Europe/Berlin" });
+    expect(rows[0]).toMatchObject({ hints: [{ kind: "same-job" }] });
+    expect(rows[2]).toMatchObject({ hostDown: true, hostTz: "Europe/Berlin" });
     expect(rows[4].result).toBe("exit-code (exit 1)");
   });
 

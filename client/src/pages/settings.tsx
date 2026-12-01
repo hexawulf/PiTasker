@@ -1,10 +1,9 @@
 import { useId, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, KeyRound, Loader2, Upload } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Download, KeyRound, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useMeta } from "@/hooks/use-meta";
-import { TASKS_KEY } from "@/hooks/use-tasks";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
 
@@ -89,31 +88,16 @@ function About() {
 }
 
 function TasksJson() {
-  const qc = useQueryClient();
-  const { toast } = useToast();
-  const onFile = async (f: File | undefined) => {
-    if (!f) return;
-    try {
-      const jobs = JSON.parse(await f.text());
-      const r = await api<{ imported: number; failed: number; skipped: string[] }>("POST", "/api/import-cronjobs", jobs);
-      toast({ title: "Tasks imported", description: `${r.imported} new (run by PiTasker), ${r.skipped.length} skipped as duplicates, ${r.failed} invalid.` });
-      await qc.invalidateQueries({ queryKey: TASKS_KEY });
-    } catch (e) {
-      toast({ title: "Import failed", description: (e as Error).message, variant: "destructive" });
-    }
-  };
+  // 4.0: read-only export of the retired tasks table. The JSON import (PiTasker-run
+  // tasks) went with the runner; nothing imports into PiTasker anymore.
   return (
     <section aria-labelledby="json-h" className={card}>
       <h3 id="json-h" className="mb-2 font-semibold">Tasks as JSON</h3>
-      <p className="mb-3 text-sm text-pi-text-muted">A copy of all tasks, or tasks from such a file (imported as PiTasker-run; commands already in a task or the crontab are skipped).</p>
+      <p className="mb-3 text-sm text-pi-text-muted">A read-only export of the tasks that used to live in PiTasker (retired in 4.0; the crontab is the source of truth now).</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" className="border-pi-border bg-transparent text-pi-text hover:bg-pi-card-hover" asChild>
           <a href="/api/tasks/export?pretty=true"><Download /> Export JSON</a>
         </Button>
-        <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-md border border-pi-border px-4 text-sm hover:bg-pi-card-hover">
-          <Upload className="h-4 w-4" aria-hidden /> Import JSON
-          <input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => void onFile(e.target.files?.[0])} />
-        </label>
       </div>
     </section>
   );

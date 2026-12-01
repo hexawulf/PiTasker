@@ -17,7 +17,7 @@ import { build } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-const compatibilityVersion = process.env.PITASKER_E2E === "1" && /^2\.\d+\.\d+$/.test(process.env.PITASKER_E2E_AGENT_VERSION || "")
+const compatibilityVersion = process.env.PITASKER_E2E === "1" && /^[23]\.\d+\.\d+$/.test(process.env.PITASKER_E2E_AGENT_VERSION || "")
   ? process.env.PITASKER_E2E_AGENT_VERSION
   : pkg.version;
 const oi = process.argv.indexOf("--outdir");

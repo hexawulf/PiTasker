@@ -94,7 +94,7 @@ test("hints: same job on two hosts, script not in bin.git, disabled", async ({ p
   await expect(rows.filter({ hasText: "old-sync" })).not.toHaveCount(0);
 });
 
-test("read-only: no edit/run/delete/toggle controls; secrets never shown; the hub's zk crontab links to the Crontab tab", async ({ page }) => {
+test("read-only: no edit/run/delete/toggle controls; secrets never shown; the only links are the tabs and the Builder deep links", async ({ page }) => {
   const main = page.locator("#main");
   for (const view of ["view-hosts", "view-jobs"]) {
     await page.getByTestId(view).click();
@@ -103,15 +103,22 @@ test("read-only: no edit/run/delete/toggle controls; secrets never shown; the hu
     for (const secret of ["hcpingtoken123", "supersecret-token-value", "abc123def", "hunter2"]) expect(text).not.toContain(secret);
   }
   await page.getByTestId("view-hosts").click();
-  const local = page.locator('[data-testid="host-section"][data-host="local"]');
-  await expect(local.getByRole("link", { name: "Open in Crontab" }).first()).toHaveAttribute("href", "/crontab");
-  const beta = page.locator('[data-testid="host-section"][data-host="beta"]');
-  await expect(beta.getByRole("link", { name: "Open in Crontab" })).toHaveCount(0);
+  // 4.0: the "Open in Crontab" link is gone with the Crontab tab. The links in the
+  // content area are the tab links and each host's "→ Builder" links (Tasks deep
+  // links with ?host=/?owner=) — none of them writes anything either.
+  const links = page.locator("#main").getByRole("link");
+  const hrefs = await links.evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute("href")));
+  expect(hrefs.every((h) => h !== null && (h === "#main" || ["/fleet", "/tasks", "/logs", "/settings"].includes(h) || /^\/tasks\?(host=[A-Za-z0-9._-]+(&owner=root)?|owner=root)$/.test(h)))).toBe(true); // B2 r6 #2: only the Builder deep links carry a query
+  expect(hrefs.filter((h) => h && h.startsWith("/tasks?")).length).toBeGreaterThan(0); // the Builder deep links
+  // the hub's own "→ Builder" link names the hub explicitly, so the Builder
+  // never opens the node left in localStorage (B2 review r7 #1)
+  await expect(page.locator('[data-testid="host-section"][data-host="local"]').getByTestId("edit-in-builder").first()).toHaveAttribute("href", "/tasks?host=local");
+  await expect(page.getByRole("link", { name: "Open in Crontab" })).toHaveCount(0);
 });
 
 test("refresh and the g f shortcut", async ({ page }) => {
   await page.goto("/tasks");
-  await expect(page.getByTestId("new-task")).toBeVisible();
+  await expect(page.getByTestId("builder")).toBeVisible();
   await page.keyboard.press("g");
   await page.keyboard.press("f");
   await expect(page).toHaveURL(/\/fleet$/);
@@ -145,49 +152,11 @@ test.describe("mobile (390 px)", () => {
   }
 });
 
-test("Fleet is the home tab: first in the nav, where / goes when signed in", async ({ page }) => {
+test("Tasks is the home tab: first in the nav, where / goes when signed in", async ({ page }) => {
   await page.goto("/");
-  await expect(page).toHaveURL(/\/fleet$/);
+  await expect(page).toHaveURL(/\/tasks$/);
   const tabs = nav(page).getByRole("link");
-  await expect(tabs).toHaveText(["Fleet", "Crontab", "Tasks", "Logs", "Settings"]);
+  await expect(tabs).toHaveText(["Tasks", "Fleet", "Logs", "Settings"]);
   await expect(tabs.first()).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveTitle("PiTasker");
-});
-
-test("Tasks node selector: hub = full tasks, another node = read-only, choice kept in the URL", async ({ page }) => {
-  await page.goto("/tasks");
-  const select = page.getByTestId("node-select");
-  await expect(select).toHaveValue("local");
-  await expect(page.getByTestId("new-task")).toBeVisible();
-
-  await select.selectOption("beta");
-  await expect(page).toHaveURL(/\/tasks\?host=beta$/);
-  const remote = page.getByTestId("remote-tasks");
-  await expect(remote).toHaveAttribute("data-host", "beta");
-  await expect(page.getByTestId("remote-readonly")).toContainText("read-only");
-  await expect(remote.locator('[data-testid="host-section"][data-host="beta"]')).toContainText("zk crontab");
-  await expect(page.getByTestId("new-task")).toHaveCount(0);
-  await expect(page.getByTestId("task-counts")).toContainText("read-only");
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-
-  // Remembered: the Tasks tab opens on the last node.
-  await nav(page).getByRole("link", { name: "Crontab" }).click();
-  await nav(page).getByRole("link", { name: "Tasks" }).click();
-  await expect(page.getByTestId("remote-tasks")).toHaveAttribute("data-host", "beta");
-
-  await page.getByTestId("node-select").selectOption("local");
-  await expect(page).toHaveURL(/\/tasks$/);
-  await expect(page.getByTestId("new-task")).toBeVisible();
-});
-
-test("a host picked on Fleet is the node Tasks opens on; an unknown node falls back to the hub", async ({ page }) => {
-  await chip(page, "gamma").click();
-  await expect(page).toHaveURL(/host=gamma/);
-  await nav(page).getByRole("link", { name: "Tasks" }).click();
-  await expect(page.getByTestId("remote-tasks")).toHaveAttribute("data-host", "gamma");
-  await expect(page.getByTestId("node-select")).toHaveValue("gamma");
-
-  await page.goto("/tasks?host=nosuchhost");
-  await expect(page.getByTestId("new-task")).toBeVisible();
-  await expect(page.getByTestId("node-select")).toHaveValue("local");
 });

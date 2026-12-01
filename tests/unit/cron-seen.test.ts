@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { parseCronJournal, redirectTarget } from "../../server/services/cronSeen";
-import { scriptOf } from "../../server/services/scriptCheck";
 
 describe("redirectTarget", () => {
   it.each([
@@ -26,14 +25,3 @@ describe("parseCronJournal", () => {
   });
 });
 
-describe("scriptOf", () => {
-  const bin = "/home/zk/bin";
-  it.each([
-    ["/home/zk/bin/job --x >> /l 2>&1", "/home/zk/bin/job"],
-    ["bash /home/zk/bin/job.sh", "/home/zk/bin/job.sh"],
-    ["FOO=1 nice -n 10 /home/zk/bin/job", "/home/zk/bin/job"],
-    ["timeout 60 /opt/x/run", "/opt/x/run"],
-    ["~/bin/job", "/home/zk/bin/job"],
-    ["echo hi", null],
-  ])("%s → %s", (cmd, script) => expect(scriptOf(cmd, bin)).toBe(script));
-});

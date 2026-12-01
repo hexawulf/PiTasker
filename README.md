@@ -5,64 +5,91 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522-339933?logo=node.js&logoColor=white)](.nvmrc)
 
-A web UI for the crontab on a small Linux server (built for a Raspberry Pi,
-runs on any Linux host). See, edit and run the jobs in a user's crontab,
-let PiTasker run the jobs that should not live in cron, and see — read-only —
-everything that is scheduled on the other hosts of a small fleet.
+A read-only web UI for the crontabs of a small Linux fleet (built for a
+Raspberry Pi, runs on any Linux host). See every crontab and systemd timer on
+every host, and build a new crontab with the **Crontab Builder**. PiTasker
+never writes a crontab and never runs a job: it gives you the file, a
+hash-checked install snippet or a list of changes, and you install it.
 
 Live site: [https://pitasker.dev](https://pitasker.dev)
 
 Try the [public synthetic demo](https://pitasker.dev/demo) (after Quick start it
-is also at `http://localhost:5007/demo` on your own install). It shows sample tasks, run history, and a four-agent fleet; it makes no API
-requests and does not connect to your host.
+is also at `http://localhost:5007/demo` on your own install). It shows sample
+data and a four-agent fleet; it makes no API requests and does not connect to
+your host.
 
-![PiTasker — Tasks (light theme, demo data)](docs/screenshots/tasks.png)
+![PiTasker — Crontab Builder (light theme, demo data)](docs/screenshots/tasks.png)
 
 ## Features
 
-- **One runner per task.** A task runs from the **crontab** (PiTasker keeps
-  its line in sync) **or** from **PiTasker's scheduler**, never both. Moving
-  a task between runners edits the crontab and (un)schedules it in one step.
-- **Your crontab stays yours.** Comments, section headers, env lines
-  (`MAILTO=`, `PATH=`, `TZ=`), blank lines, `@reboot`/`@daily`, `\%` escapes
-  and commented-out lines are kept byte-for-byte. Import never writes the
-  crontab; an export with no change writes nothing. PiTasker only adds its own
-  `# PITASKER_ID:` / `# PITASKER_COMMENT:` markers above the lines it writes.
-- **A diff before every write.** The write is sent with the hash of what you
-  saw and is refused if the crontab changed meanwhile. The old crontab is
-  backed up first (newest 50 kept, restorable from the UI) and the new one is
-  read back after; on a mismatch the old one is restored.
-- **Run history** for every run PiTasker starts (scheduled or *Run now*):
-  exit code, duration, stdout and stderr (tail kept). A timeout kills the
-  whole process group. For cron-run jobs, the last start comes from the job's
-  log file or the cron journal.
-- **Readable schedules**: "every 5 min", "weekdays 06:30", the next three
-  runs in the host's time zone, and an editor with presets, per-field inputs,
-  live validation and a warning when a script is outside the bin directory or
-  not committed to its git repository.
-- **Fleet view (read-only).** One page for every crontab, `/etc/crontab`,
-  `/etc/cron.d/*`, `cron.{hourly,daily,weekly,monthly}` and systemd timer
-  on every host, in each host's own time zone, with hints: *same job on two
-  hosts*, *script not in bin.git*, *bin replica differs*, *disabled*.
-  Fleet is the home tab.
-- **Tasks per node.** A node selector at the top of Tasks picks the machine:
-  the hub has the full task view (edit, run, history); any other host shows
-  its jobs read-only, as its agent reports them. A host picked on Fleet is the
-  node Tasks opens on, and `?host=` keeps the choice in the URL.
+- **Read-only everywhere (Invariant R).** PiTasker reads crontabs with
+  `crontab -l` and nothing else. It has no scheduler, no runner and no
+  crontab writer, and guard tests fail if one comes back. You decide what
+  goes on a node, and you install it there.
+- **Crontab Builder** (the Tasks tab):
+  - Pick a node and owner (`zk` / `root`) and the live crontab opens as
+    editable rows (jobs, env lines, comments, blank lines), or start a new
+    blank one. An unchanged file round-trips byte for byte, and an edit
+    rewrites only the part of the line you changed.
+  - Each job has a **When builder** (every N minutes, hourly, daily, weekly,
+    monthly, yearly, or the raw fields) and a **command composer**. The
+    composer has a script picker that shows each script's bin.git status,
+    plus toggles for `>> ~/logs/<name>.log 2>&1`, `flock -n`,
+    `kuma-push-run.sh`, `nice`/`ionice` and `timeout`.
+  - Rows can be enabled or disabled, reordered, duplicated, copied to
+    another node's draft, or deleted.
+- **Drafts**: one per node and owner, saved on the hub with the hash of the
+  crontab they were built from. They survive a reload or another browser
+  and never reach a node.
+- **Preview, Diff vs live, a 24 h timeline and Lint.**
+  - The timeline shows when every job fires and marks minutes where more
+    than three jobs fire together.
+  - Lint gives advice and never blocks. It flags:
+    - a script that is missing, outside `~/bin`, not committed or dirty in bin.git
+    - an unescaped `%`
+    - no log, or a log outside `~/logs/`
+    - `@reboot`
+    - duplicate lines
+    - the same script at overlapping times without `flock`
+    - a secret-looking value
+- **Output, for you to install:**
+  - **Download** `<node>-<owner>-crontab-<YYYYMMDD-HHMM>.txt`, or **Copy** the text.
+  - **Install snippet**: one block to paste into bash or zsh on the node.
+    It refuses if the live crontab is not the one you loaded. Otherwise it
+    backs up to `~/backups/crontab-<ts>.bak`, shows the diff, installs with
+    `crontab <file>` (`sudo crontab -u root <file>` for root) only after you
+    answer `y`, and prints the new hash.
+  - **Changes only**: a list of add / replace line n / delete line n edits
+    for `crontab -e`.
+- **Verify loop**: the draft waits for your install. When the node's next
+  snapshot holds the new file, the Builder shows **Installed ✓** and closes
+  the draft.
+- **Locked rows**: agents redact secrets before anything leaves the node, so
+  a line that holds `[REDACTED]` can be seen but not edited. Full-file output
+  is off while one exists; use Changes only, or move the secret into a file
+  the script sources.
+- **Fleet view.** One page for every crontab, `/etc/crontab`,
+  `/etc/cron.d/*`, `cron.{hourly,daily,weekly,monthly}` and systemd timer on
+  every host, in each host's own time zone, with hints: *same job on two
+  hosts*, *script not in bin.git*, *bin replica differs*, *disabled*. Each
+  host links to the Builder for its crontabs.
 - **Sign-in**: Google (Firebase Auth) limited to an email allowlist, with a
-  local username/password kept as the break-glass fallback.
-- **Public landing page** on `/` for signed-out visitors (what PiTasker does,
-  a demo preview and a Sign in button); signed-in users go straight to Fleet.
+  local username and password kept as the break-glass fallback.
+- **Public landing page** on `/` for signed-out visitors.
 - **UI**: light and dark themes, works at 390 px, keyboard shortcuts
   (`?` lists them), axe-checked pages, and an About dialog with a one-line
   diagnostics string for bug reports.
 
+![PiTasker — Builder panels: preview, diff, timeline, lint and output (demo data)](docs/screenshots/builder-panels.png)
+
 ![PiTasker — Fleet view (demo data)](docs/screenshots/fleet.png)
 
 <details>
-<summary>Dark theme</summary>
+<summary>Dark theme and 390 px</summary>
 
-![PiTasker — Tasks (dark theme, demo data)](docs/screenshots/tasks-dark.png)
+![PiTasker — Crontab Builder (dark theme, demo data)](docs/screenshots/tasks-dark.png)
+
+![PiTasker — Crontab Builder at 390 px (light)](docs/screenshots/tasks-390.png) ![PiTasker — Crontab Builder at 390 px (dark)](docs/screenshots/tasks-390-dark.png)
 
 </details>
 
@@ -72,28 +99,31 @@ requests and does not connect to your host.
 flowchart LR
     Browser[Browser] -->|HTTPS| Proxy[Reverse proxy]
     Proxy --> Hub[PiTasker hub · Express 5 · React 19]
-    Hub -->|session data| PG[(PostgreSQL)]
-    Hub -->|diff · backup · verified write| Cron[Hub user's crontab]
-    Hub -->|scheduled tasks and run history| Runner[PiTasker runner]
+    Hub -->|sessions · drafts| PG[(PostgreSQL)]
+    Hub -->|crontab -l only| Cron[Hub's crontab]
     Hub -.->|optional verified sign-in| Firebase[Firebase Auth]
     Hub -->|read-only GET · bearer token| Agents[PiTasker agents · LAN or tunnel]
+    Browser -->|download · copy · install snippet| You[You, on the node]
+    You -->|crontab file, after y| Node[Node's crontab]
 ```
 
-The browser talks only to the hub. The hub owns the session and database trust
-boundaries, writes the user's crontab only after a reviewed diff, and calls
-agents with fixed read-only routes. Firebase is used only for optional
-Google sign-in. The public demo uses local fixtures and bypasses the API.
+The browser talks only to the hub. The hub reads its own crontab with
+`crontab -l` and calls the agents on fixed, read-only routes. The Builder's
+output goes to you, not to a node. Firebase is used only for optional Google
+sign-in. The public demo uses local fixtures and bypasses the API.
 
-- The **hub** is one Node process: the React SPA, the API, the scheduler and
-  the fleet hub. It reads its own host in-process.
+- The **hub** is one Node process: the React SPA, the API and the fleet hub.
+  It reads its own host in-process.
 - An **agent** is one bundled file (`dist/agent.mjs`, Node built-ins only)
   with two routes: `GET /api/agent/health` and `GET /api/agent/cron`. It runs
-  as an unprivileged user without sudo; root's crontab comes from a root-owned
-  snapshot unit. Design notes: [docs/plans/2.1-fleet-view.md](docs/plans/2.1-fleet-view.md).
+  as an unprivileged user without sudo; root's crontab comes from a
+  root-owned snapshot unit. Design notes:
+  [docs/plans/2.1-fleet-view.md](docs/plans/2.1-fleet-view.md) and
+  [docs/plans/4.0-crontab-builder.md](docs/plans/4.0-crontab-builder.md).
 
 ## Quick start
 
-Needs Node 22+, PostgreSQL and a user crontab (`crontab -l` works).
+Needs Node 22+ and PostgreSQL. PiTasker reads the user's crontab with `crontab -l`.
 
 ```bash
 npm ci
@@ -117,9 +147,9 @@ Every setting is in [.env.example](.env.example), with its default. The main one
 | `DATABASE_URL`, `SESSION_SECRET` | PostgreSQL and the session secret (32+ characters) |
 | `PITASKER_ORIGIN` | The public origin; state-changing requests from another origin are refused |
 | `CSP_ENFORCE` | `true` enforces the CSP (otherwise Report-Only, logged as `[csp]` lines) |
-| `PITASKER_TZ` | Time zone for PiTasker's own schedules (default: the host's) |
-| `PITASKER_BIN_DIR` | Where cron-invoked scripts should live (the editor warns otherwise) |
-| `PITASKER_CRON_JOURNAL` | `on`: read the cron journal for the last start of cron-run jobs |
+| `PITASKER_TZ` | The time zone the hub shows its own schedules in (default: the host's) |
+| `PITASKER_BIN_DIR` | Where cron-invoked scripts should live (lint warns otherwise) |
+| `PITASKER_CRON_JOURNAL` | `on`: read the cron journal for the last start of a job |
 | `FIREBASE_*` | Google sign-in: `FIREBASE_ENABLED`, the service account path, `FIREBASE_ALLOWED_EMAILS` and the public client keys |
 | `PITASKER_HOSTS`, `PITASKER_HOST_TOKEN_<ID>` | Fleet agents (`id=http://ip:5017,…`) and one token each |
 
@@ -145,16 +175,19 @@ npm test                    # vitest; DB suites need PITASKER_TEST_PG_URL (admin
 npm run test:e2e            # Playwright against a scratch build on :5027 + fixture fleet agents
 npm run test:install        # the agent installer, with stubs (no root, no real /etc)
 npm run check:shell         # shellcheck
-npm run screenshots         # the README screenshots, from the E2E harness and demo data
+PITASKER_SCREENSHOT_HOSTNAME=alpha npm run screenshots
+                            # the README screenshots (desktop + 390 px, light + dark) from the
+                            # E2E harness and demo data, with a neutral host name
 ```
 
-Tests never touch the real crontab, database or system: a fake `crontab` is
-first on `PATH` (the crontab code refuses to run under vitest/E2E without
-it), `server/db.ts` accepts only `pitasker_test_*` / `pitasker_e2e*`
-databases in a test run, and the fleet collector refuses the real
-`systemctl`, `journalctl`, `timedatectl` and `/etc` in tests (fakes from
-`tests/fakes/`, fixture hosts from `tests/fixtures/fleet/`). CI runs all of
-the above on every pull request.
+Tests never touch the real crontab, database or system:
+- A fake `crontab` is first on `PATH`, and the crontab code refuses to run under vitest or E2E without it.
+- `server/db.ts` accepts only `pitasker_test_*` / `pitasker_e2e*` databases in a test run.
+- The fleet collector refuses the real `systemctl`, `journalctl`, `timedatectl` and `/etc` in tests. Fakes come from `tests/fakes/`, fixture hosts from `tests/fixtures/fleet/`.
+- The install snippet is tested by pasting it into a real interactive bash and zsh on a pseudo-terminal, against the fake crontab, with a scratch `HOME`.
+- After every E2E run, a global teardown checks that the hub process called the fake crontab with `-l` only.
+
+CI runs all of the above on every pull request.
 
 ## Deployment
 
@@ -166,6 +199,16 @@ needs them, are in the [Changelog](CHANGELOG.md).
 
 ## Security
 
+**Invariant R: PiTasker never writes a crontab and never runs a job
+command.** Nothing in `server/` writes a crontab, imports a scheduler or runs
+a job, and guard tests prove it:
+- Static scans: no `node-cron`, and `child_process` only in `server/fleet/tools.ts`.
+- `runTool` allows only read-only argv (only `crontab -l` for crontab), with tests for every refused form.
+- A suite-wide spy fails any other `crontab` call in the test process.
+- An exact allowlist of non-GET `/api` routes: password and Google login, logout, password change, and the drafts.
+
+What reaches a node is text that you read, then paste and confirm there.
+
 - Login on every `/api` route except the login endpoints and the public auth
   config; a test walks the router to enforce it.
 - Session cookie `pitasker.sid`: Secure, HttpOnly, SameSite=Lax, a new
@@ -175,36 +218,45 @@ needs them, are in the [Changelog](CHANGELOG.md).
   only when Google sign-in is on.
 - Passwords: at least 12 characters, not the username; a change logs out the
   other sessions.
-- Fleet agents: GET only, a bearer token stored as SHA-256, secrets redacted
-  on the agent, no sudo (empty capability bounding set).
+- Fleet agents: GET only, a bearer token stored as SHA-256, no sudo (empty
+  capability bounding set). Secrets are redacted on the agent, fail-closed:
+  `$(…)`/backtick/quoted values and any variable whose name ends in a secret
+  word become `[REDACTED]`, and such a line is locked in the Builder.
+- The install snippet refuses unless the live crontab hashes to the one you
+  built from, and installs only after you answer `y`.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Project layout
 
 ```
-client/src/        React SPA (pages: tasks, crontab, fleet, logs, settings)
+client/src/        React SPA (pages: tasks = the Builder, fleet, logs, settings);
+                   lib/builder.ts (rows ⇄ text), lib/output.ts (download, snippet,
+                   changes only), lib/lint.ts (lint + timeline data)
 server/app.ts      Express app factory (routes, session, CSRF guard, CSP)
 server/routes/     API routes; http.ts holds the shared handler helpers
-server/crontab/    document.ts (line-preserving parser/editor), store.ts (crontab IO,
-                   backups, read-back), sync.ts (tasks ⇄ crontab), cache.ts
-server/services/   exec.ts, taskRunner.ts, taskScheduler.ts, cronSeen.ts, scriptCheck.ts,
-                   firebase-auth.ts, logRetentionService.ts
+server/crontab/    document.ts (line-preserving parser), store.ts (crontab -l), sync.ts
+                   (read-only task ⇄ line lookups), cache.ts
+server/routes/     drafts.ts (the Builder's drafts: the only new write routes)
+server/services/   cronSeen.ts, firebase-auth.ts, legacyExport.ts, logRetentionService.ts
 server/fleet/      collector.ts (one host's snapshot), hub.ts (agents, saved snapshots),
                    hosts.ts, hints.ts, redact.ts, tools.ts (execFile, test guards)
 server/agent/      the agent → dist/agent.mjs; deploy/ holds its systemd units
-shared/            cron.ts (validation, descriptions, next runs), schema.ts (tables),
-                   fleet.ts (snapshot schema), fleet-view.ts (source labels & keys)
+shared/            cron.ts (validation, descriptions, next runs), when.ts (the When
+                   builder), schema.ts (tables), fleet.ts (snapshot schema),
+                   fleet-view.ts (source labels & keys)
 migrations/        drizzle SQL; scripts/migrate*.mjs apply them
-tests/             unit/ (vitest), e2e/ (Playwright), install/, fakes/, fixtures/
-docs/plans/        the 2.0 plan and the 2.1 fleet-view design record
+tests/             unit/ (vitest), e2e/ (Playwright), install/, fakes/, fixtures/,
+                   setup/ (crontab spy, pty paste driver), screenshots/
+docs/plans/        2.0, 2.1 fleet view, 3.2 fleet edit (superseded), 4.0 Crontab Builder
 ```
 
 ## Roadmap
 
-- **Fleet editing**: edit a user crontab on other hosts through the agent
-  (separate write token, diff + backup + audit for every write). Root
-  crontabs and `/etc/cron.d` stay read-only until a later opt-in.
+- **4.1**: drop the retired `tasks` / `task_runs` tables (4.0 exports them
+  once to `legacy-tasks-<ts>.json`).
+- Writes stay out: fleet editing through the agents was cancelled for 4.0.
+  The Builder's output is what you install.
 
 ## License
 

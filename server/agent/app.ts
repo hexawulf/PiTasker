@@ -23,8 +23,6 @@ export type AgentDeps = {
   log?: (msg: string) => void;
 };
 
-export const AGENT_PATHS = ["/api/agent/health", "/api/agent/cron"] as const;
-
 export function createAgentHandler(deps: AgentDeps) {
   const limiter = deps.limiter ?? createFailureLimiter();
   const log = deps.log ?? ((m: string) => console.error(m));

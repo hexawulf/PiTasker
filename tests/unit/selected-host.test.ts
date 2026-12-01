@@ -18,8 +18,8 @@ describe("selectedHost", () => {
 });
 
 describe("tasksHref", () => {
-  it("has no parameter for the hub", () => {
-    expect(tasksHref(HUB_ID)).toBe("/tasks");
+  it("names the hub explicitly too, so the Builder never falls back to the stored node (B2 review r7 #1)", () => {
+    expect(tasksHref(HUB_ID)).toBe("/tasks?host=local");
     expect(tasksHref("beta")).toBe("/tasks?host=beta");
   });
 });
