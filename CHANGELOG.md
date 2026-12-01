@@ -3,6 +3,11 @@
 All notable changes to PiTasker. Versions follow semver per phase
 (docs/plans/2.0.md): 2.0.0 = P1 + P2.
 
+## [4.0.1] — 2026-12-02
+
+### Security
+- Pin `websocket-driver` to `^0.8.3` with an npm override (GHSA-c4gv-fww2-jp3r, GHSA-v36f-rjg3-3v46, GHSA-9g4r-f5gq-qjrr, GHSA-7487-9gcw-9w8w, GHSA-v674-7268-hvqh). It came in through `firebase-admin` → `@firebase/database` → `faye-websocket`; PiTasker never opens a Realtime Database socket, so the hub was not reachable through it. The advisories appeared after the 4.0.0 gate and blocked the 4.0.0 release workflow, so 4.0.0 has a tag but no GitHub release. `npm audit --omit=dev`: 0 vulnerabilities.
+
 ## [4.0.0] — 2026-12-02
 
 **Crontab Builder, read-only everywhere.** PiTasker no longer writes a crontab and no longer runs a job (Invariant R). It reads every crontab in the fleet and helps you build a new one; you install the output on the node yourself. Plan: [docs/plans/4.0-crontab-builder.md](docs/plans/4.0-crontab-builder.md).
