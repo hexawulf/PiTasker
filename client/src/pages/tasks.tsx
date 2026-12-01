@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Copy, Lock, Plus, Trash2 } from "lucide-react";
-import type { CrontabSource, FleetHost, ScriptInfo } from "@shared/fleet";
+import type { CrontabSource, ScriptInfo } from "@shared/fleet";
 import { parseCron } from "@shared/cron";
 import { ApiError, api } from "@/lib/api";
 import { TypingInput } from "@/components/typing-input";
@@ -63,7 +63,7 @@ export default function TasksPage() {
   const owner: Owner = ownerParam === "root" ? "root" : "zk";
   const [blank, setBlank] = useState(false);
 
-  const hosts = fleet.data?.hosts ?? [];
+  const hosts = useMemo(() => fleet.data?.hosts ?? [], [fleet.data]);
   // no silent fallback: a stale ?host= / localStorage id shows an error, never
   // the hub's crontab (which would then autosave to the wrong node's draft)
   const host = (hostId === HUB_ID ? hosts.find((h) => h.local) : hosts.find((h) => h.id === hostId)) ?? null;
@@ -239,6 +239,19 @@ export default function TasksPage() {
     setRows((rs) => [...rs, newRow(kind, text)]);
   };
 
+  // Copy targets (B2 review r7 #6): only hosts that actually have a crontab
+  // for that owner — offering the rest ended in a refusal that did not say
+  // why (and a 3.x target still says so when it is picked: it has a crontab
+  // source, just no lines[]). The open node × owner always stays in the list:
+  // copying to it appends to this document.
+  const copyTargets = useMemo(
+    () =>
+      hosts.flatMap((h) =>
+        OWNERS.filter((o) => (h.id === hostId && o === owner) || h.snapshot?.sources.some((s) => s.kind === "crontab" && s.owner === o)).map((o) => ({ id: h.id, label: h.label, owner: o })),
+      ),
+    [hosts, hostId, owner],
+  );
+
   // any failure ends in a toast, never an unhandled rejection (r6 #3)
   const copyToNode = (i: number, targetHost: string, targetOwner: Owner) =>
     copyToNodeUnsafe(i, targetHost, targetOwner).catch(() => toast({ title: "Could not copy", description: "The target's draft could not be read. Nothing was changed; try again." }));
@@ -289,8 +302,12 @@ export default function TasksPage() {
   // a loaded name comment gets its loaded text back when its name does, and a
   // comment this page inserted goes away when the name returns to the one the
   // job gets without it. A locked comment is never edited (r5 #3).
+  // An EMPTY name keeps the line for now: deleting it at once made the next
+  // keystroke garble the field (the derived name echoed back mid-typing, B2
+  // review r7 #2). The line goes away on blur, or turns into what is typed.
   const setName = (i: number, name: string) => {
     const clean = name.replace(/\s+/g, " ").trim().slice(0, 100);
+    if (!clean) return; // keep the # name: line until the field loses focus
     const prev = rows[i - 1];
     const isNameRow = prev?.kind === "comment" && /^#\s*name:\s*/i.test(prev.text);
     const derived = rowName([rows[i]], 0); // the name without a # name: comment
@@ -300,12 +317,20 @@ export default function TasksPage() {
     }
     if (isNameRow) {
       const loadedName = prev.original !== undefined ? /^#\s*name:\s*(.*?)\s*$/i.exec(prev.original.replace(/\r$/, ""))?.[1] : undefined;
-      if (!clean || (prev.original === undefined && clean === derived)) setRows((rs) => rs.filter((r) => r.id !== prev.id));
+      if (prev.original === undefined && clean === derived) setRows((rs) => rs.filter((r) => r.id !== prev.id));
       else if (loadedName !== undefined && clean === loadedName.replace(/\s+/g, " ").trim()) patchRow(prev.id, prev.original!);
       else patchRow(prev.id, nameComment(clean) + (prev.text.endsWith("\r") ? "\r" : ""));
     } else if (clean && clean !== derived) {
       setRows((rs) => [...rs.slice(0, i), newRow("comment", nameComment(clean)), ...rs.slice(i)]);
     }
+  };
+
+  // The name field lost focus still empty: NOW the # name: line goes away and
+  // the job falls back to the name derived from its line.
+  const nameBlurred = (i: number, typed: string) => {
+    if (typed.replace(/\s+/g, " ").trim()) return;
+    const prev = rows[i - 1];
+    if (prev?.kind === "comment" && /^#\s*name:\s*/i.test(prev.text) && !prev.locked) setRows((rs) => rs.filter((r) => r.id !== prev.id));
   };
 
   // A free-text row (env, comment, blank, or a line cron can't parse) takes the
@@ -419,11 +444,12 @@ export default function TasksPage() {
                 tz={tz}
                 scripts={scripts}
                 usedMinutes={usedMinutes}
-                hosts={hosts}
+                copyTargets={copyTargets}
                 onMove={moveRow}
                 onDuplicate={duplicateRow}
                 onDelete={deleteRow}
                 onName={setName}
+                onNameBlur={nameBlurred}
                 onSchedule={(expr) => setSchedule(r, expr)}
                 onCommand={(cmd) => setCommand(r, cmd)}
                 onToggle={() => toggleEnabled(r)}
@@ -502,8 +528,8 @@ export default function TasksPage() {
 
 function LockedBadge() {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-pi-warning px-2 py-0.5 text-[10px] text-pi-warning" title="The node redacted a secret in this line; the hub never has the real value.">
-      <Lock className="h-3 w-3" aria-hidden /> locked ({REDACTED_MARK})
+    <span className="inline-flex items-center gap-1 rounded-full border border-pi-warning px-2 py-0.5 text-[10px] text-pi-warning" title="The node redacted a secret in this line; the hub never has the real value. Move the secret into a file the script sources, or edit the line on the node itself.">
+      <Lock className="h-3 w-3" aria-hidden /> locked — this line holds a redacted secret ({REDACTED_MARK})
     </span>
   );
 }
@@ -535,11 +561,12 @@ function JobCard({
   tz,
   scripts,
   usedMinutes,
-  hosts,
+  copyTargets,
   onMove,
   onDuplicate,
   onDelete,
   onName,
+  onNameBlur,
   onSchedule,
   onCommand,
   onToggle,
@@ -553,11 +580,12 @@ function JobCard({
   tz: string;
   scripts: ScriptInfo[];
   usedMinutes: number[];
-  hosts: FleetHost[];
+  copyTargets: { id: string; label: string; owner: Owner }[];
   onMove: (i: number, dir: -1 | 1) => void;
   onDuplicate: (i: number) => void;
   onDelete: (i: number) => void;
   onName: (i: number, name: string) => void;
+  onNameBlur: (i: number, typed: string) => void;
   onSchedule: (expr: string) => void;
   onCommand: (command: string) => void;
   onToggle: () => void;
@@ -597,7 +625,7 @@ function JobCard({
   return (
     <article className="space-y-2 rounded-xl border border-pi-border bg-pi-card p-3" data-testid="job-row">
       <div className="flex flex-wrap items-center gap-2">
-        <TypingInput aria-label="Job name" className="h-9 min-w-0 flex-1 font-medium" value={name} onValueChange={(v) => onName(index, v)} placeholder="Job name" />
+        <TypingInput aria-label="Job name" className="h-9 min-w-0 flex-1 font-medium" value={name} onValueChange={(v) => onName(index, v)} onBlur={(e) => onNameBlur(index, e.currentTarget.value)} placeholder="Job name" />
         <label className="flex items-center gap-1.5 text-xs text-pi-text-muted">
           <input type="checkbox" checked={!disabled} onChange={onToggle} className="h-4 w-4 accent-pi-accent" />
           Enabled
@@ -612,11 +640,11 @@ function JobCard({
         </label>
         <select id={`copy-target-${row.id}`} className={cn(selectCls, "h-8 w-44 text-xs")} value={target} onChange={(e) => setTarget(e.target.value)} data-testid="copy-target">
           <option value="">— node/owner —</option>
-          {hosts.flatMap((h) => OWNERS.map((o) => (
-            <option key={`${h.id}/${o}`} value={`${h.id}/${o}`}>
-              {h.label} · {o}
+          {copyTargets.map((t) => (
+            <option key={`${t.id}/${t.owner}`} value={`${t.id}/${t.owner}`}>
+              {t.label} · {t.owner}
             </option>
-          )))}
+          ))}
         </select>
         <Button variant="outline" size="sm" disabled={!target} onClick={() => { const [h, o] = target.split("/") as [string, Owner]; onCopy(index, h, o); }}>
           <Copy className="h-4 w-4" aria-hidden /> Copy

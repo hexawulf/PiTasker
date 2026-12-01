@@ -47,7 +47,7 @@ describe.skipIf(!hasPg)("drafts routes", () => {
   });
 
   it("a draft over 1mb saves (B2 review r4 minor 2); a big body without a session is refused before it is parsed", async () => {
-    // 600 rows x ~3000 chars ≈ 1.8 MB of JSON: over the app's 1mb parser, under the drafts router's limit
+    // 600 rows x ~3000 chars ≈ 1.8 MB of JSON: over the app's 100kb parser, under the drafts router's limit
     const big = { lines: Array.from({ length: 600 }, (_, i) => ({ kind: "comment" as const, text: `# ${String(i).padStart(4, "0")} ${"x".repeat(3000)}` })), trailingNewline: true };
     const r = await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: big });
     expect(r.status).toBe(200);
@@ -55,6 +55,18 @@ describe.skipIf(!hasPg)("drafts routes", () => {
     const anon = await startApp({ login: false });
     try {
       expect((await anon.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: big })).status).toBe(401);
+    } finally {
+      anon.close();
+    }
+  });
+
+  it("the pre-auth JSON limit is 100kb for every route except drafts (B2 review r7 #4)", async () => {
+    // a 150kb body to a non-drafts route is refused by the parser (413), the
+    // 3.x limit restored; the drafts router parses its own 20mb behind auth
+    const anon = await startApp({ login: false });
+    try {
+      const big = { username: "admin", password: "x".repeat(150 * 1024) };
+      expect((await anon.req("POST", "/api/auth/login", big)).status).toBe(413);
     } finally {
       anon.close();
     }

@@ -94,7 +94,7 @@ test("hints: same job on two hosts, script not in bin.git, disabled", async ({ p
   await expect(rows.filter({ hasText: "old-sync" })).not.toHaveCount(0);
 });
 
-test("read-only: no edit/run/delete/toggle controls; secrets never shown; no link opens an editor (the Crontab tab is gone in 4.0)", async ({ page }) => {
+test("read-only: no edit/run/delete/toggle controls; secrets never shown; the only links are the tabs and the Builder deep links", async ({ page }) => {
   const main = page.locator("#main");
   for (const view of ["view-hosts", "view-jobs"]) {
     await page.getByTestId(view).click();
@@ -110,6 +110,9 @@ test("read-only: no edit/run/delete/toggle controls; secrets never shown; no lin
   const hrefs = await links.evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute("href")));
   expect(hrefs.every((h) => h !== null && (h === "#main" || ["/fleet", "/tasks", "/logs", "/settings"].includes(h) || /^\/tasks\?(host=[A-Za-z0-9._-]+(&owner=root)?|owner=root)$/.test(h)))).toBe(true); // B2 r6 #2: only the Builder deep links carry a query
   expect(hrefs.filter((h) => h && h.startsWith("/tasks?")).length).toBeGreaterThan(0); // the Builder deep links
+  // the hub's own "→ Builder" link names the hub explicitly, so the Builder
+  // never opens the node left in localStorage (B2 review r7 #1)
+  await expect(page.locator('[data-testid="host-section"][data-host="local"]').getByTestId("edit-in-builder").first()).toHaveAttribute("href", "/tasks?host=local");
   await expect(page.getByRole("link", { name: "Open in Crontab" })).toHaveCount(0);
 });
 

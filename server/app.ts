@@ -40,12 +40,14 @@ export function createApp(opts: AppOptions = {}): Express {
     installCsp(app, opts.staticDir);
   }
 
-  // 1mb for every route except the drafts, which parse their own body AFTER
-  // the auth check (server/routes/drafts.ts): a draft can hold 2000 rows x
-  // 4000 chars (shared/schema.ts), far over 1mb, but an unauthenticated
-  // client never gets a large body parsed (B2 review r4 minor 2).
-  const json1mb = express.json({ limit: "1mb" });
-  app.use((req, res, next) => (req.path.startsWith("/api/drafts/") ? next() : json1mb(req, res, next)));
+  // The pre-auth JSON limit is back to 100kb for every route except the
+  // drafts, which parse their own body AFTER the auth check
+  // (server/routes/drafts.ts): a draft can hold 2000 rows x 4000 chars
+  // (shared/schema.ts), far over 100kb, but an unauthenticated client never
+  // gets a large body parsed (B2 review r4 minor 2; limit restored in B3,
+  // B2 review r7 #4).
+  const json100kb = express.json({ limit: "100kb" });
+  app.use((req, res, next) => (req.path.startsWith("/api/drafts/") ? next() : json100kb(req, res, next)));
   app.use(
     session({
       store: opts.sessionStore,

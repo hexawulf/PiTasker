@@ -111,6 +111,11 @@ describe("the read-only exec helper refuses anything but its allowlist", () => {
     expect(READ_ONLY_ARGV.systemctl(["list-timers", "--all"])).toBe(true);
     expect(READ_ONLY_ARGV.systemctl(["--user", "list-timers", "--all", "-o", "json"])).toBe(true);
     expect(READ_ONLY_ARGV.systemctl(["show", "-p", "Id", "--", "logrotate.timer"])).toBe(true);
+    // B2 review r7 #5: -M/--machine take a host; without them the parser
+    // would mistake the machine name for the subcommand
+    expect(READ_ONLY_ARGV.systemctl(["-M", "host-a", "list-timers", "--all"])).toBe(true);
+    expect(READ_ONLY_ARGV.systemctl(["--machine", "host-a", "list-timers"])).toBe(true);
+    expect(READ_ONLY_ARGV.systemctl(["-M", "host-a", "restart", "cron"])).toBe(false);
     expect(READ_ONLY_ARGV.systemctl(["restart", "cron"])).toBe(false);
     expect(READ_ONLY_ARGV.systemctl(["start", "whatever"])).toBe(false);
     expect(READ_ONLY_ARGV.git(["--no-optional-locks", "-C", "/tmp/x", "ls-files"])).toBe(true);
