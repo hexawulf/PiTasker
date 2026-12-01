@@ -1,0 +1,144 @@
+// B0 (docs/plans/4.0-crontab-builder.md › Agent change): the ordered line list.
+// lines → text must rebuild every fixture byte for byte (comments, blanks, env
+// lines, CRON_TZ, a disabled job and a redacted value included), the schema
+// caps it at 2000, and 3.x snapshots (no lines) still parse.
+import fs from "fs";
+import path from "path";
+import { describe, expect, it } from "vitest";
+import { CrontabSourceSchema, SnapshotSchema, type Snapshot } from "@shared/fleet";
+import { crontabLines } from "../../server/fleet/collector";
+import { redact } from "../../server/fleet/redact";
+
+const FIX = path.join(__dirname, "..", "fixtures");
+
+const FIXTURES = [
+  "crontab.curated",
+  "crontab.demo",
+  "crontab.nonewline",
+  "fleet/alpha/crontab",
+  "fleet/alpha/root-crontab",
+  "fleet/beta/crontab",
+  "fleet/gamma/crontab",
+] as const;
+
+/** The rebuild the Builder will use: join the texts, add the final newline. */
+function rebuild(lines: { text: string }[], trailingNewline: boolean): string {
+  if (lines.length === 0) return "";
+  return lines.map((l) => l.text).join("\n") + (trailingNewline ? "\n" : "");
+}
+
+/** The same text with one redaction pass per line (what a 4.0 agent sends). */
+function redactedText(text: string): string {
+  return text.split("\n").map((l) => redact(l)).join("\n");
+}
+
+describe("crontabLines: ordered lines round-trip byte for byte", () => {
+  it.each(FIXTURES)("rebuilds %s exactly", (rel) => {
+    const text = fs.readFileSync(path.join(FIX, rel), "utf8");
+    const { lines, trailingNewline } = crontabLines(text, false);
+    expect(rebuild(lines, trailingNewline)).toBe(redactedText(text));
+    // every input line has exactly one output line
+    expect(lines).toHaveLength(text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0));
+  });
+
+  it("rebuilds fixtures without secrets byte-identically to the raw text", () => {
+    for (const rel of ["crontab.curated", "crontab.nonewline"] as const) {
+      const text = fs.readFileSync(path.join(FIX, rel), "utf8");
+      const { lines, trailingNewline } = crontabLines(text, false);
+      expect(rebuild(lines, trailingNewline)).toBe(text);
+    }
+  });
+
+  it("classifies jobs, env lines, comments, blanks and a disabled job", () => {
+    const text = [
+      "# a header comment",
+      "SHELL=/bin/bash",
+      "CRON_TZ=Europe/Berlin",
+      "",
+      "0 9 * * * /home/user/bin/report",
+      "#0 4 * * 0 /home/user/bin/weekly-legacy",
+      "# DISABLED 2026-08-01 (moved): */10 * * * * /home/user/bin/old-sync",
+      "# just a comment that mentions 5 things",
+      "garbage line that parses as nothing",
+    ].join("\n");
+    const { lines } = crontabLines(text, false);
+    expect(lines.map((l) => l.kind)).toEqual([
+      "comment",
+      "env",
+      "env",
+      "blank",
+      "job",
+      "job", // commented-out job: still a job, the text carries the #
+      "job", // DISABLED: a disabled job
+      "comment",
+      "comment", // unparsable: kept verbatim as a comment
+    ]);
+  });
+
+  it("redacts secrets in the line texts before they leave", () => {
+    const text = 'HC_TOKEN=supersecret-token-value\n0 3 * * * API_KEY=abc123def /home/user/bin/backup-db\n';
+    const { lines } = crontabLines(text, false);
+    expect(JSON.stringify(lines)).not.toContain("supersecret-token-value");
+    expect(JSON.stringify(lines)).not.toContain("abc123def");
+    expect(lines[0]).toEqual({ kind: "env", text: "HC_TOKEN=[REDACTED]" });
+    expect(lines[1].text).toContain("API_KEY=[REDACTED]");
+    expect(lines[1].text).toContain("/home/user/bin/backup-db");
+  });
+
+  it("keeps a substitution value (a lookup, not a secret)", () => {
+    const text = 'HC_TOKEN="$(cat /home/user/.hc-token)"\n';
+    const { lines } = crontabLines(text, false);
+    expect(lines[0]).toEqual({ kind: "env", text: 'HC_TOKEN="$(cat /home/user/.hc-token)"' });
+  });
+});
+
+describe("CrontabSourceSchema: lines", () => {
+  const base = { kind: "crontab" as const, owner: "zk" as const, hash: "a".repeat(64), entries: [] };
+  const line = (i: number) => ({ kind: "job" as const, text: `0 ${i} * * * /home/user/bin/x` });
+
+  it("accepts a source with lines and trailingNewline", () => {
+    const src = { ...base, lines: [line(1), { kind: "blank", text: "" }, { kind: "comment", text: "# hi" }], trailingNewline: true };
+    expect(CrontabSourceSchema.safeParse(src).success).toBe(true);
+  });
+
+  it("still accepts a 3.x source without lines (old agents)", () => {
+    expect(CrontabSourceSchema.safeParse(base).success).toBe(true);
+  });
+
+  it("refuses more than 2000 lines", () => {
+    expect(CrontabSourceSchema.safeParse({ ...base, lines: Array.from({ length: 2000 }, (_, i) => line(i)) }).success).toBe(true);
+    expect(CrontabSourceSchema.safeParse({ ...base, lines: Array.from({ length: 2001 }, (_, i) => line(i)) }).success).toBe(false);
+  });
+
+  it("refuses an unknown line kind", () => {
+    expect(CrontabSourceSchema.safeParse({ ...base, lines: [{ kind: "invalid", text: "x" }] }).success).toBe(false);
+  });
+
+  it("a full snapshot with lines parses (the hub stores them as they arrive)", () => {
+    const snap: Snapshot = SnapshotSchema.parse({
+      host: "hub",
+      tz: "Etc/UTC",
+      generatedAt: new Date().toISOString(),
+      agentVersion: "3.1.0",
+      bin: null,
+      sources: [
+        {
+          kind: "crontab",
+          owner: "zk",
+          hash: "b".repeat(64),
+          entries: [],
+          lines: [
+            { kind: "comment", text: "# header" },
+            { kind: "env", text: "MAILTO=\"\"" },
+            { kind: "job", text: "*/5 * * * * /home/user/bin/poll" },
+          ],
+          trailingNewline: true,
+        },
+      ],
+      errors: [],
+    });
+    const zk = snap.sources[0] as { lines?: { kind: string; text: string }[]; trailingNewline?: boolean };
+    expect(zk.lines).toHaveLength(3);
+    expect(zk.trailingNewline).toBe(true);
+  });
+});

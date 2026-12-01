@@ -20,14 +20,14 @@ describe("redactLine: secrets are replaced", () => {
     ["password=hunter22", `password=${R}`],
     ["DB_PASSWORD: s3cr3t!", `DB_PASSWORD: ${R}`],
     ["passwd = abc123", `passwd = ${R}`],
-    ["login ok token=abcd1234 user=zk", `login ok token=${R} user=zk`],
+    ["login ok token=abcd1234 user=ops", `login ok token=${R} user=ops`],
     ["GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxx", `GITHUB_TOKEN=${R}`],
     ["access_token: ya29.a0AfH6SMB", `access_token: ${R}`],
     ["client_secret=AbC123&grant_type=x", `client_secret=${R}&grant_type=x`],
     ["api_key=12345abcdef", `api_key=${R}`],
     ["X-Api-Key: 0123456789", `X-Api-Key: ${R}`],
     ["apikey:abc", `apikey:${R}`],
-    ['{"password": "p@ss word", "user": "zk"}', `{"password": "${R}", "user": "zk"}`],
+    ['{"password": "p@ss word", "user": "ops"}', `{"password": "${R}", "user": "ops"}`],
     ["secret='xyz'", `secret='${R}'`],
     ["token=\"a b c\" next", `token="${R}" next`],
     ["GET /cb?code=1&state=2&token=QWERTY HTTP/1.1", `GET /cb?code=1&state=2&token=${R} HTTP/1.1`],
@@ -89,20 +89,24 @@ describe("redactLine: false positives stay untouched", () => {
 
 describe("crontab additions", () => {
   it.each([
-    ["API_KEY=abc123 /home/zk/bin/x", `API_KEY=${R} /home/zk/bin/x`],
-    ["HOOK_AUTH=s3cret /home/zk/bin/notify --quiet", `HOOK_AUTH=${R} /home/zk/bin/notify --quiet`],
+    ["API_KEY=abc123 /home/user/bin/x", `API_KEY=${R} /home/user/bin/x`],
+    ["HOOK_AUTH=s3cret /home/user/bin/notify --quiet", `HOOK_AUTH=${R} /home/user/bin/notify --quiet`],
     ["FILEN_PASS='a b' rclone sync x y", `FILEN_PASS='${R}' rclone sync x y`],
     ["curl -fsS https://hc-ping.com/x -H 'Authorization: Bearer abcdefgh123'", `curl -fsS https://hc-ping.com/x -H 'Authorization: ${R}'`],
     ["pg_dump postgres://pitasker:hunter2@localhost/pitasker > /tmp/x", `pg_dump postgres://pitasker:${R}@localhost/pitasker > /tmp/x`],
   ])("%s", (input, expected) => expect(redactLine(input).text).toBe(expected));
 
   it.each([
-    "PATH=/home/zk/bin:/usr/bin /home/zk/bin/x",
+    "PATH=/home/user/bin:/usr/bin /home/user/bin/x",
     "MAILTO=ops@example.org",
-    "LOG_KEYS=3 /home/zk/bin/x", // name doesn't END in a secret word
-    "*/5 * * * * /home/zk/bin/status-poll >> /home/zk/logs/x.log 2>&1",
-    "0 3 * * * /home/zk/bin/report --date \"$(date +\\%F)\"",
-    "RESTIC_PASSWORD_FILE=/home/zk/.config/restic/pw restic backup",
+    "LOG_KEYS=3 /home/user/bin/x", // name doesn't END in a secret word
+    "*/5 * * * * /home/user/bin/status-poll >> /home/user/logs/x.log 2>&1",
+    "0 3 * * * /home/user/bin/report --date \"$(date +\\%F)\"",
+    "RESTIC_PASSWORD_FILE=/home/user/.config/restic/pw restic backup",
+    // a command substitution is a lookup, not a literal secret
+    "HC_TOKEN=\"$(cat /home/user/.hc-token)\" /home/user/bin/x",
+    "API_KEY=$(cat ~/.api-key) /home/user/bin/x",
+    'HC_TOKEN="$(pass show healthcheck/token)"',
   ])("untouched: %s", (line) => expect(redactLine(line).text).toBe(line));
 
   it("env lines: secret names lose the whole value", () => {
@@ -113,6 +117,9 @@ describe("crontab additions", () => {
     expect(redactEnv("SESSION_COOKIE", "sid=123")).toBe(R);
     expect(redactEnv("API_CREDENTIAL", "cred123")).toBe(R);
     expect(redactEnv("API_KEY", "")).toBe("");
+    // a lookup is not a secret: the value stays (as a command substitution)
+    expect(redactEnv("HC_TOKEN", '"$(cat /home/user/.hc-token)"')).toBe('"$(cat /home/user/.hc-token)"');
+    expect(redactEnv("DB_PASSWORD", "$(pass show db)")).toBe("$(pass show db)");
     expect(redactEnv("PATH", "/usr/bin:/bin")).toBe("/usr/bin:/bin");
     expect(redactEnv("MAILTO", '""')).toBe('""');
     expect(redactEnv("BACKUP_URL", "https://u:p4ss@h/x")).toBe(`https://u:${R}@h/x`);

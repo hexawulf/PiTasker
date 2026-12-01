@@ -9,6 +9,7 @@ import { AgentHealthSchema, SnapshotSchema, type Snapshot } from "@shared/fleet"
 import { createAgentHandler } from "../../server/agent/app";
 import { createFailureLimiter, sha256Hex } from "../../server/agent/auth";
 import { agentConfig } from "../../server/agent/config";
+import { redact } from "../../server/fleet/redact";
 // @ts-expect-error — plain ESM test helper
 import { materialize } from "../fleet/materialize.mjs";
 
@@ -151,6 +152,17 @@ describe("dist/agent.mjs (the bundle itself)", () => {
     expect(src).toContain("execFile(");
   });
 
+  it("agent sources import only types from shared/ (zod never reaches the bundle)", () => {
+    const files = fs.readdirSync(path.join(ROOT, "server", "agent")).filter((f) => f.endsWith(".ts"));
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) {
+      const src = fs.readFileSync(path.join(ROOT, "server", "agent", f), "utf8");
+      for (const m of src.matchAll(/^import\s[^;]*?from\s+"(@shared\/[^"]+)";/gm)) {
+        expect(m[0]).toMatch(/^import\s+type\s/);
+      }
+    }
+  });
+
   const env = (extra: Record<string, string>) => ({
     PATH: process.env.PATH,
     PITASKER_E2E: "1",
@@ -196,6 +208,14 @@ describe("dist/agent.mjs (the bundle itself)", () => {
     expect(snap.errors).toEqual([]);
     expect(snap.agentVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(JSON.stringify(snap)).not.toContain("supersecret-token-value");
+    // 4.0: the snapshot carries the ordered raw lines, and they rebuild the file
+    const zk = snap.sources.find((x): x is Extract<(typeof snap.sources)[number], { kind: "crontab" }> => x.kind === "crontab" && x.owner === "zk")!;
+    expect(zk.lines).toBeDefined();
+    expect(zk.lines!.length).toBeGreaterThan(0);
+    const raw = fs.readFileSync(fx.FAKE_CRONTAB_FILE, "utf8");
+    const expected = raw.split("\n").map((l: string) => redact(l)).join("\n");
+    expect(zk.lines!.map((l) => l.text).join("\n") + (zk.trailingNewline ? "\n" : "")).toBe(expected);
+    expect(zk.lines!.some((l) => l.text.includes("HC_TOKEN=[REDACTED]"))).toBe(true);
     const h = await fetch(`http://127.0.0.1:${port}/api/agent/health`);
     expect(h.status).toBe(401);
   });

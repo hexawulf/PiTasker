@@ -29,16 +29,20 @@ export const REDACTED = "[REDACTED]";
 
 type Rule = { name: string; re: RegExp; replace: (...m: string[]) => string };
 
-// Values we never treat as secrets (flags and placeholders).
-const HARMLESS = /^(true|false|null|none|nil|undefined|yes|no|on|off|\*+|x+|\[redacted\]|<redacted>|redacted|\$\{?[a-z_][a-z0-9_]*\}?|%s)$/i;
+// Values we never treat as secrets (flags and placeholders). A command
+// substitution — NAME="$(cat …)" or NAME=$(…) — is a lookup, not a literal:
+// the value never left the host, so it stays.
+const HARMLESS = /^(true|false|null|none|nil|undefined|yes|no|on|off|\*+|x+|\[redacted\]|<redacted>|redacted|\$\{?[a-z_][a-z0-9_]*\}?|%s|\$\(.*\))$/i;
 
 const RULES: Rule[] = [
   {
     // Upper-case env assignments whose name ends in a secret word (crontab
     // commands often start with them). Before key-value, which would leave
-    // *_AUTH / *_KEY (without API_) alone.
+    // *_AUTH / *_KEY (without API_) alone. An unquoted value may be a command
+    // substitution with spaces: API_KEY=$(cat ~/.api-key) is a lookup, not a
+    // literal, so it is matched as one token and kept by HARMLESS.
     name: "env-assignment",
-    re: /\b([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASS|PASSWORD|PASSWD|AUTH|CREDENTIAL|CREDENTIALS|COOKIE|WEBHOOK))(=)("[^"\r\n]*"|'[^'\r\n]*'|[^\s"';&|]+)/g,
+    re: /\b([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASS|PASSWORD|PASSWD|AUTH|CREDENTIAL|CREDENTIALS|COOKIE|WEBHOOK))(=)("[^"\r\n]*"|'[^'\r\n]*'|\$\([^()]*\)|[^\s"';&|]+)/g,
     replace: (m, key, sep, value) => {
       const quote = value[0] === '"' || value[0] === "'" ? value[0] : "";
       const inner = quote ? value.slice(1, -1) : value;
@@ -64,8 +68,10 @@ const RULES: Rule[] = [
   {
     // key (ending in a secret word) = or : value; the key may be quoted (JSON),
     // and a quoted value is redacted up to its closing quote (spaces included).
+    // An unquoted value may be a command substitution with spaces: a lookup,
+    // kept whole (HARMLESS), not cut at the first space.
     name: "key-value",
-    re: /\b([A-Za-z0-9_.-]*(?:password|passwd|passphrase|token|secret|api[_-]?key))(["']?\s*[=:]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s"',;&}[\]]+)/gi,
+    re: /\b([A-Za-z0-9_.-]*(?:password|passwd|passphrase|token|secret|api[_-]?key))(["']?\s*[=:]\s*)("[^"\r\n]*"|'[^'\r\n]*'|\$\([^()]*\)|[^\s"',;&}[\]]+)/gi,
     replace: (m, key, sep, value) => {
       const quote = value[0] === '"' || value[0] === "'" ? value[0] : "";
       const inner = quote ? value.slice(1, -1) : value;

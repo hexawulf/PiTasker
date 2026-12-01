@@ -10,7 +10,7 @@
 //   /etc/cron.{hourly,daily,weekly,monthly} → run-parts scripts
 //   systemctl [--user] list-timers --all -o json + two `systemctl show` calls
 //   journalctl (cron, 2 days, short-unix, CMD lines only) → last start per command
-//   git --no-optional-locks -C /home/zk/bin rev-parse / status / ls-files → bin HEAD, tracked, dirty
+//   git --no-optional-locks -C ~/bin rev-parse / status / ls-files → bin HEAD, tracked, dirty
 //
 // A failing source adds an entry to errors[]; the snapshot still comes back.
 // Every command, line and env value is redacted here, before it leaves.
@@ -19,7 +19,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { isValidTimeZone, nextRuns } from "@shared/cron";
-import type { CrontabSource, Entry, EnvLine, FileSource, RunPartsSource, ScriptInfo, Snapshot, TimerSource } from "@shared/fleet";
+import type { CrontabSource, Entry, EnvLine, FileSource, RunPartsSource, ScriptInfo, Snapshot, SourceLine, TimerSource } from "@shared/fleet";
 import { parseCrontab, type CronLine } from "../crontab/document";
 import { redact, redactEnv } from "./redact";
 import { fleetPaths, runTool, type FleetPaths } from "./tools";
@@ -137,7 +137,7 @@ export function scriptInfo(p: string, binDir: string, bin: BinState | null): Scr
 
 /**
  * journalctl -o short-unix lines → user → command → newest start (ms):
- *   "1790641141.096707 myhost CRON[641478]: (zk) CMD (/home/zk/bin/x.sh >> …)"
+ *   "1790641141.096707 myhost CRON[641478]: (user) CMD (~/bin/x.sh >> …)"
  * Lines that aren't a cron CMD (pam_unix, "-- Boot …", garbage) are skipped.
  */
 const JOURNAL_CMD = /^(\d{1,12})\.(\d{1,6}) \S+ [^:\s]+: \(([^)\s]+)\) CMD \((.*)\)$/;
@@ -251,6 +251,24 @@ export function crontabEntries(sourceKey: string, text: string, system: boolean,
   return { entries, envLines };
 }
 
+/**
+ * The ordered raw lines of a crontab (4.0): every line — jobs, env lines,
+ * comments, blanks — classified job|env|comment|blank, redacted, plus whether
+ * the text ends with a newline, so the Builder rebuilds the file byte for
+ * byte. A commented-out job is a "job" line (its text carries the `#`); markers
+ * and unparsable lines are "comment". Uses the same parser as the hub
+ * (server/crontab/document.ts).
+ */
+export function crontabLines(text: string, system: boolean): { lines: SourceLine[]; trailingNewline: boolean } {
+  const doc = parseCrontab(text, { system });
+  const kind = (k: CronLine["kind"]): SourceLine["kind"] =>
+    k === "job" || k === "disabled" ? "job" : k === "env" ? "env" : k === "blank" ? "blank" : "comment";
+  return {
+    lines: doc.lines.map((l) => ({ kind: kind(l.kind), text: redact(l.raw).slice(0, 4000) })),
+    trailingNewline: doc.trailingNewline,
+  };
+}
+
 async function zkCrontab(ctx: Ctx): Promise<CrontabSource> {
   let text = "";
   try {
@@ -260,7 +278,9 @@ async function zkCrontab(ctx: Ctx): Promise<CrontabSource> {
     if (!/no crontab for/i.test(err.stderr ?? "")) throw e;
   }
   const { entries, envLines } = crontabEntries(`crontab:${ctx.paths.user}`, text, false, ctx.paths.user, ctx);
-  return { kind: "crontab", owner: "zk", hash: sha256(text), envLines, entries };
+  const doc = crontabLines(text, false);
+  // More than 2000 lines: no lines[] (a partial list must never look whole).
+  return { kind: "crontab", owner: "zk", hash: sha256(text), envLines, entries, ...(doc.lines.length <= 2000 ? doc : {}) };
 }
 
 async function rootCrontab(ctx: Ctx): Promise<CrontabSource> {
@@ -272,7 +292,8 @@ async function rootCrontab(ctx: Ctx): Promise<CrontabSource> {
   }
   const text = await fs.promises.readFile(ctx.paths.rootSnapshot, "utf8");
   const { entries, envLines } = crontabEntries("crontab:root", text, false, "root", ctx);
-  return { kind: "crontab", owner: "root", hash: sha256(text), snapshotAt: st.mtime.toISOString(), envLines, entries };
+  const doc = crontabLines(text, false);
+  return { kind: "crontab", owner: "root", hash: sha256(text), snapshotAt: st.mtime.toISOString(), envLines, entries, ...(doc.lines.length <= 2000 ? doc : {}) };
 }
 
 async function systemFiles(ctx: Ctx): Promise<FileSource[]> {
