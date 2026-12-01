@@ -48,6 +48,8 @@ async function capture(page: Page, file: string) {
 async function builderWithEdit(page: Page) {
   await page.goto("/tasks");
   await expect(page.getByTestId("builder")).toBeVisible();
+  // the Jobs view (4.0.2) opens with every job collapsed: open db-backup first
+  await page.getByTestId("job-row").filter({ hasText: "db-backup" }).first().getByTestId("job-toggle").click();
   const job = page.locator('[data-testid="job-row"]:has(input[aria-label="Job name"][value="db-backup"])');
   await expect(job).toHaveCount(1);
   await job.locator('[data-mode="advanced"]').click();

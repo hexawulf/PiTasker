@@ -8,6 +8,9 @@ import { crontab, CRONTAB, CURATED, expect, test, toastText } from "./helpers";
 const LIVE = crontab();
 
 test.beforeEach(async ({ page }) => {
+  // these tests drive the flat row editor: the "All lines" view (4.0.2;
+  // the grouped Jobs view has its own spec, jobs-view.spec.ts)
+  await page.addInitScript(() => localStorage.setItem("pitasker:tasks-view", "lines"));
   await page.goto("/tasks");
   await expect(page.getByTestId("builder")).toBeVisible();
 });

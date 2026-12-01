@@ -8,12 +8,12 @@
 // install snippet) the operator runs themselves. A row holding [REDACTED] is
 // locked: the hub never has the real value, so it can only be read, never
 // edited or rebuilt.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Copy, Lock, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, Lock, Plus, Trash2 } from "lucide-react";
 import type { CrontabSource, ScriptInfo } from "@shared/fleet";
-import { parseCron } from "@shared/cron";
+import { describeCron, nextRuns, parseCron } from "@shared/cron";
 import { ApiError, api } from "@/lib/api";
 import { TypingInput } from "@/components/typing-input";
 import {
@@ -39,6 +39,9 @@ import { BuilderOutput } from "@/components/builder-output";
 import { LintPanel } from "@/components/lint-panel";
 import { Timeline } from "@/components/timeline";
 import { lintDoc } from "@/lib/lint";
+import { contextLine, structureOf } from "@/lib/structure";
+import { disclosureCls, StructuredRows } from "@/components/structured-rows";
+import { formatRunTime } from "@/lib/format";
 import { NodeSelector, useFleet } from "@/components/node-selector";
 import { DiffDiagram } from "@/components/diff-dialog";
 import { WhenBuilder } from "@/components/when-builder";
@@ -52,6 +55,27 @@ import { cn } from "@/lib/utils";
 const OWNERS = ["zk", "root"] as const;
 type Owner = (typeof OWNERS)[number];
 const selectCls = "h-9 rounded-md border border-pi-border bg-pi-input px-2 text-sm text-pi-text";
+
+// The rows view (4.0.2): "jobs" = grouped and collapsed (StructuredRows),
+// "lines" = the flat row editor. Presentation only — the same rows either way.
+type View = "jobs" | "lines";
+const VIEW_KEY = "pitasker:tasks-view";
+const EXPANDED_KEY = "pitasker:tasks-expanded";
+function readView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "lines" ? "lines" : "jobs";
+  } catch {
+    return "jobs";
+  }
+}
+function readExpanded(): Set<string> {
+  try {
+    const v: unknown = JSON.parse(sessionStorage.getItem(EXPANDED_KEY) ?? "[]");
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
 
 type DraftResponse = { node: string; owner: string; baseHash: string; doc: { lines: { kind: RowKind; text: string }[]; trailingNewline: boolean }; updatedAt: string };
 
@@ -283,7 +307,7 @@ export default function TasksPage() {
 
   // ─── row helpers ──────────────────────────────────────────────────────────
   const scripts: ScriptInfo[] = useMemo(() => scriptOptions((host?.snapshot?.sources ?? []).flatMap((s) => (s.kind === "crontab" || s.kind === "etc-crontab" || s.kind === "cron.d" ? s.entries : []))), [host]);
-  const lints = useMemo(() => lintDoc(doc, scripts), [doc, scripts]);
+  const lints = useMemo(() => lintDoc(doc, scripts, undefined, owner), [doc, scripts, owner]);
   const usedMinutes = useMemo(() => {
     const out: number[] = [];
     for (const r of rows) {
@@ -295,6 +319,45 @@ export default function TasksPage() {
     return out;
   }, [rows]);
   const tz = host?.tz ?? hubTz;
+
+  // ─── the view: Jobs (grouped) or All lines (flat) ─────────────────────────
+  const [view, setViewState] = useState<View>(readView);
+  const setView = (v: View) => {
+    setViewState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* private mode: the choice lasts until reload */
+    }
+  };
+  const structure = useMemo(() => structureOf(rows), [rows]);
+  // Expanded job cards, remembered for the browser session. A job's key is
+  // the line it was LOADED with (stable across fleet refetches and its own
+  // edits), or its row id for a row made on this page; nth tells identical
+  // lines apart.
+  const [expanded, setExpanded] = useState<Set<string>>(readExpanded);
+  const jobKeys = useMemo(() => {
+    const seen = new Map<string, number>();
+    return rows.map((r) => {
+      if (r.kind !== "job") return "";
+      const base = `${hostId}/${owner}:${r.original ?? `new:${r.id}`}`;
+      const nth = seen.get(base) ?? 0;
+      seen.set(base, nth + 1);
+      return `${base}#${nth}`;
+    });
+  }, [rows, hostId, owner]);
+  const setJobExpanded = (k: string, open: boolean) =>
+    setExpanded((s) => {
+      const next = new Set(s);
+      if (open) next.add(k);
+      else next.delete(k);
+      try {
+        sessionStorage.setItem(EXPANDED_KEY, JSON.stringify([...next].slice(-500)));
+      } catch {
+        /* private mode: remembered until reload */
+      }
+      return next;
+    });
 
   const moveRow = (i: number, dir: -1 | 1) =>
     setRows((rs) => {
@@ -322,7 +385,9 @@ export default function TasksPage() {
   const addRow = (kind: RowKind) => {
     if (kind === "job") {
       // one row = one line: the job and its # name: comment are separate rows
-      setRows((rs) => [...rs, newRow("comment", nameComment("new job")), newRow("job", "0 0 * * * /bin/true")]);
+      const job = newRow("job", "0 0 * * * /bin/true");
+      setRows((rs) => [...rs, newRow("comment", nameComment("new job")), job]);
+      setJobExpanded(`${hostId}/${owner}:new:${job.id}#0`, true); // a new job opens in its editor
       return;
     }
     const text = kind === "env" ? "MAILTO=\"\"" : kind === "comment" ? "# a comment" : "";
@@ -462,6 +527,73 @@ export default function TasksPage() {
     }
   };
 
+  // ─── row renderers (shared by both views) ─────────────────────────────────
+  // A job card. In the Jobs view it is collapsible and shows its description
+  // rows inside; in All lines it is exactly the 4.0 card.
+  const renderJob = (i: number, desc?: number[]) => {
+    const r = rows[i];
+    const k = jobKeys[i];
+    return (
+      <JobCard
+        row={r}
+        index={i}
+        rows={rows}
+        name={rowName(rows, i)}
+        tz={tz}
+        scripts={scripts}
+        usedMinutes={usedMinutes}
+        copyTargets={copyTargets}
+        onMove={moveRow}
+        onDuplicate={duplicateRow}
+        onDelete={deleteRow}
+        onName={setName}
+        onNameBlur={nameBlurred}
+        onSchedule={(expr) => setSchedule(r, expr)}
+        onCommand={(cmd) => setCommand(r, cmd)}
+        onToggle={() => toggleEnabled(r)}
+        onCopy={copyToNode}
+        onRawText={(text) => setRowText(r, text)}
+        collapsed={desc === undefined ? undefined : !expanded.has(k)}
+        onToggleCollapsed={() => setJobExpanded(k, !expanded.has(k))}
+        description={desc && desc.length > 0 ? <JobDescription rows={desc.map((j) => rows[j])} onText={setRowText} /> : null}
+      />
+    );
+  };
+  // An env, comment or blank row: the 4.0 flat row editor.
+  const renderLine = (i: number) => {
+    const r = rows[i];
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-pi-border bg-pi-card px-2.5 py-1.5" data-testid={`${r.kind}-row`}>
+        <span className="w-14 shrink-0 text-[10px] font-semibold uppercase tracking-wide text-pi-text-muted">{r.kind}</span>
+        {r.kind === "blank" ? (
+          <span className="text-xs text-pi-text-muted">(blank line)</span>
+        ) : (
+          <Input
+            aria-label={`${r.kind} line`}
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs"
+            value={r.text}
+            onChange={(e) => setRowText(r, e.target.value)}
+            spellCheck={false}
+            autoComplete="off"
+            disabled={r.locked}
+          />
+        )}
+        {r.locked && <LockedBadge />}
+        <RowActions index={i} last={i === rows.length - 1} onMove={moveRow} onDuplicate={duplicateRow} onDelete={deleteRow} />
+      </div>
+    );
+  };
+  // Jobs view: a divider is a 1px rule, a blank line a small gap; their row
+  // controls show on hover or keyboard focus only.
+  const renderQuiet = (i: number, style: "divider" | "blank") => (
+    <div className="group flex h-5 items-center gap-1.5 rounded px-1 focus-within:bg-pi-card hover:bg-pi-card" data-testid={style === "divider" ? "divider-line" : "blank-gap"}>
+      {style === "divider" ? <div role="separator" aria-label={`divider line ${i + 1}`} className="h-px flex-1 bg-pi-border" /> : <div className="flex-1">
+          <span className="sr-only">blank line {i + 1}</span>
+        </div>}
+      <RowActions index={i} last={i === rows.length - 1} onMove={moveRow} onDuplicate={duplicateRow} onDelete={deleteRow} className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100" />
+    </div>
+  );
+
   if (fleet.isLoading) return <p className="p-4 text-sm text-pi-text-muted">Loading the fleet…</p>;
   if (fleet.isError) return <p className="p-4 text-sm text-pi-error">The fleet did not answer. Try a refresh.</p>;
   if (unknownHost)
@@ -489,6 +621,25 @@ export default function TasksPage() {
             </option>
           ))}
         </select>
+        <div role="group" aria-label="View" className="inline-flex rounded-md border border-pi-border p-0.5" data-testid="view-toggle">
+          {(
+            [
+              ["jobs", "Jobs"],
+              ["lines", "All lines"],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => setView(v)}
+              className={cn("rounded px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pi-accent", view === v ? "bg-pi-card-hover font-medium text-pi-text" : "text-pi-text-muted hover:text-pi-text")}
+              data-testid={`view-${v}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <Button variant="outline" size="sm" onClick={() => { setBlank(true); resetDoc(); }} data-testid="new-blank">
           <Plus className="h-4 w-4" aria-hidden /> New blank crontab
         </Button>
@@ -524,49 +675,15 @@ export default function TasksPage() {
         {/* ── Rows ── */}
         <div className="space-y-2">
           {rows.length === 0 && <p className="rounded-xl border border-dashed border-pi-border p-6 text-center text-sm text-pi-text-muted">No rows yet. Add a job below — or take the output on the right when you are done. A file with redacted (locked) rows only gets the changes-only output.</p>}
-          {rows.map((r, i) =>
-            r.kind === "job" ? (
-              <JobCard
-                key={r.id}
-                row={r}
-                index={i}
-                rows={rows}
-                name={rowName(rows, i)}
-                tz={tz}
-                scripts={scripts}
-                usedMinutes={usedMinutes}
-                copyTargets={copyTargets}
-                onMove={moveRow}
-                onDuplicate={duplicateRow}
-                onDelete={deleteRow}
-                onName={setName}
-                onNameBlur={nameBlurred}
-                onSchedule={(expr) => setSchedule(r, expr)}
-                onCommand={(cmd) => setCommand(r, cmd)}
-                onToggle={() => toggleEnabled(r)}
-                onCopy={copyToNode}
-                onRawText={(text) => setRowText(r, text)}
-              />
-            ) : (
-              <div key={r.id} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-pi-border bg-pi-card px-2.5 py-1.5" data-testid={`${r.kind}-row`}>
-                <span className="w-14 shrink-0 text-[10px] font-semibold uppercase tracking-wide text-pi-text-muted">{r.kind}</span>
-                {r.kind === "blank" ? (
-                  <span className="text-xs text-pi-text-muted">(blank line)</span>
-                ) : (
-                  <Input
-                    aria-label={`${r.kind} line`}
-                    className="min-w-0 flex-1 bg-transparent font-mono text-xs"
-                    value={r.text}
-                    onChange={(e) => setRowText(r, e.target.value)}
-                    spellCheck={false}
-                    autoComplete="off"
-                    disabled={r.locked}
-                  />
-                )}
-                {r.locked && <LockedBadge />}
-                <RowActions index={i} last={i === rows.length - 1} onMove={moveRow} onDuplicate={duplicateRow} onDelete={deleteRow} />
-              </div>
-            ),
+          {rows.length > 0 && (
+            <p className="truncate text-xs text-pi-text-muted" data-testid="builder-context">
+              {contextLine(owner, host?.label ?? hostId, structure)}
+            </p>
+          )}
+          {view === "lines" ? (
+            rows.map((r, i) => (r.kind === "job" ? <div key={r.id}>{renderJob(i)}</div> : <div key={r.id}>{renderLine(i)}</div>))
+          ) : (
+            <StructuredRows rows={rows} structure={structure} renderJob={renderJob} renderLine={renderLine} renderQuiet={renderQuiet} />
           )}
           <div className="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Add a row">
             <Button variant="outline" size="sm" onClick={() => addRow("job")} data-testid="add-job">
@@ -637,9 +754,37 @@ function LockedBadge() {
   );
 }
 
-function RowActions({ index, last, onMove, onDuplicate, onDelete }: { index: number; last: boolean; onMove: (i: number, dir: -1 | 1) => void; onDuplicate: (i: number) => void; onDelete: (i: number) => void }) {
+// A job's description comments (Jobs view): a muted subtitle in the card,
+// still editable in place. The field shows the text without its "# " — the
+// row keeps its own prefix and a CRLF line its \r, so only the words change.
+function JobDescription({ rows, onText }: { rows: BuilderRow[]; onText: (r: BuilderRow, text: string) => void }) {
   return (
-    <span className="ml-auto flex shrink-0 items-center gap-0.5">
+    <div className="space-y-0.5" data-testid="job-description">
+      {rows.map((r) => {
+        const cr = r.text.endsWith("\r") ? "\r" : "";
+        const body = cr ? r.text.slice(0, -1) : r.text;
+        const prefix = /^\s*#\s?/.exec(body)?.[0] ?? "";
+        return (
+          <input
+            key={r.id}
+            aria-label="Job description"
+            className="block h-6 w-full min-w-0 truncate rounded border border-transparent bg-transparent px-1 text-xs text-pi-text-muted hover:border-pi-border focus:border-pi-border focus:text-pi-text focus:outline-none disabled:cursor-not-allowed"
+            value={body.slice(prefix.length)}
+            onChange={(e) => onText(r, `${prefix || "# "}${e.target.value}${cr}`)}
+            spellCheck={false}
+            autoComplete="off"
+            disabled={r.locked}
+            title={r.locked ? "This line holds a redacted secret; edit it on the node itself." : undefined}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+function RowActions({ index, last, onMove, onDuplicate, onDelete, className }: { index: number; last: boolean; onMove: (i: number, dir: -1 | 1) => void; onDuplicate: (i: number) => void; onDelete: (i: number) => void; className?: string }) {
+  return (
+    <span className={cn("ml-auto flex shrink-0 items-center gap-0.5", className)}>
       <button type="button" aria-label="Move up" disabled={index === 0} className="rounded p-1 text-pi-text-muted hover:bg-pi-card-hover hover:text-pi-text disabled:opacity-30" onClick={() => onMove(index, -1)}>
         <ArrowUp className="h-3.5 w-3.5" aria-hidden />
       </button>
@@ -675,6 +820,9 @@ function JobCard({
   onToggle,
   onCopy,
   onRawText,
+  collapsed,
+  onToggleCollapsed,
+  description,
 }: {
   row: BuilderRow;
   index: number;
@@ -694,15 +842,31 @@ function JobCard({
   onToggle: () => void;
   onCopy: (i: number, host: string, owner: Owner) => void;
   onRawText: (text: string) => void;
+  /** Jobs view only: undefined = the All lines card (never collapsible). */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+  /** Jobs view: the description comments, shown inside the card. */
+  description?: ReactNode;
 }) {
   const parts = parseJobLine(row.text);
   const [target, setTarget] = useState("");
   const disabled = !!parts?.prefix;
+  const schedule = parts?.schedule.replace(/^#\s*/, "") ?? "";
+  // the collapsed summary: the schedule in words and the next run (host zone)
+  const summary = useMemo(() => {
+    if (collapsed !== true || !parts) return null;
+    const when = parseCron(schedule).ok ? describeCron(schedule) : schedule;
+    if (disabled) return { when, next: "disabled" };
+    if (schedule === "@reboot") return { when, next: "at boot" };
+    const next = parseCron(schedule).ok ? nextRuns(schedule, tz, 1)[0] : undefined;
+    return { when, next: next ? `next ${formatRunTime(next, tz)}` : "" };
+  }, [collapsed, schedule, disabled, tz, row.text]); // eslint-disable-line react-hooks/exhaustive-deps -- parts is derived from row.text
   if (row.locked || !parts) {
     // a locked job row is read-only, never rebuilt; an unparseable one keeps
     // its text editable as a raw line (nothing else would be safe to touch)
     return (
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-pi-border bg-pi-card px-3 py-2" data-testid="job-row">
+        {description && <div className="w-full">{description}</div>}
         {row.locked ? (
           <>
             <code className="min-w-0 flex-1 truncate font-mono text-xs" title={row.text}>
@@ -725,6 +889,44 @@ function JobCard({
     );
   }
   const others = usedMinutes; // includes this row; quiet-minute just avoids collisions
+  if (collapsed !== undefined) {
+    // Jobs view: one summary line; the chevron opens the 4.0 editor below it
+    const label = `${name} — ${collapsed ? "show" : "hide"} the editor`;
+    return (
+      <article className={cn("rounded-xl border border-pi-border bg-pi-card", collapsed ? "px-3 py-2" : "space-y-2 p-3")} data-testid="job-row" data-collapsed={collapsed}>
+        <div className="flex items-center gap-2">
+          <button type="button" className={cn(disclosureCls, "flex-1")} aria-expanded={!collapsed} aria-label={label} onClick={onToggleCollapsed} data-testid="job-toggle">
+            {collapsed ? <ChevronRight className="h-4 w-4 shrink-0 text-pi-text-muted" aria-hidden /> : <ChevronDown className="h-4 w-4 shrink-0 text-pi-text-muted" aria-hidden />}
+            {collapsed && (
+              <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                <span className={cn("truncate text-sm font-medium", disabled ? "text-pi-text-muted" : "text-pi-text")}>{name}</span>
+                <span className="truncate text-xs text-pi-text-muted" data-testid="job-summary">
+                  {summary?.when}
+                  {summary?.next ? ` · ${summary.next}` : ""}
+                </span>
+              </span>
+            )}
+          </button>
+          {!collapsed && (
+            <TypingInput aria-label="Job name" className="h-9 min-w-0 flex-1 font-medium" value={name} onValueChange={(v) => onName(index, v)} onBlur={(e) => onNameBlur(index, e.currentTarget.value)} placeholder="Job name" />
+          )}
+          <label className="flex shrink-0 items-center gap-1.5 text-xs text-pi-text-muted">
+            <input type="checkbox" checked={!disabled} onChange={onToggle} className="h-4 w-4 accent-pi-accent" />
+            Enabled
+          </label>
+          {!collapsed && <RowActions index={index} last={index === rows.length - 1} onMove={onMove} onDuplicate={onDuplicate} onDelete={onDelete} />}
+        </div>
+        {description && <div className={collapsed ? "pl-6" : ""}>{description}</div>}
+        {!collapsed && (
+          <>
+            <WhenBuilder value={schedule} onChange={onSchedule} timeZone={tz} usedMinutes={others} />
+            <CommandComposer command={parts.command} onChange={onCommand} name={name} scripts={scripts} disabled={false} />
+            <CopyToNode rowId={row.id} index={index} target={target} setTarget={setTarget} copyTargets={copyTargets} onCopy={onCopy} />
+          </>
+        )}
+      </article>
+    );
+  }
   return (
     <article className="space-y-2 rounded-xl border border-pi-border bg-pi-card p-3" data-testid="job-row">
       <div className="flex flex-wrap items-center gap-2">
@@ -737,22 +939,28 @@ function JobCard({
       </div>
       <WhenBuilder value={parts.schedule.replace(/^#\s*/, "")} onChange={onSchedule} timeZone={tz} usedMinutes={others} />
       <CommandComposer command={parts.command} onChange={onCommand} name={name} scripts={scripts} disabled={false} />
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-pi-border pt-2">
-        <label className="text-xs text-pi-text-muted" htmlFor={`copy-target-${row.id}`}>
-          Copy this job to a node's draft
-        </label>
-        <select id={`copy-target-${row.id}`} className={cn(selectCls, "h-8 w-44 text-xs")} value={target} onChange={(e) => setTarget(e.target.value)} data-testid="copy-target">
-          <option value="">— node/owner —</option>
-          {copyTargets.map((t) => (
-            <option key={`${t.id}/${t.owner}`} value={`${t.id}/${t.owner}`}>
-              {t.label} · {t.owner}
-            </option>
-          ))}
-        </select>
-        <Button variant="outline" size="sm" disabled={!target} onClick={() => { const [h, o] = target.split("/") as [string, Owner]; onCopy(index, h, o); }}>
-          <Copy className="h-4 w-4" aria-hidden /> Copy
-        </Button>
-      </div>
+      <CopyToNode rowId={row.id} index={index} target={target} setTarget={setTarget} copyTargets={copyTargets} onCopy={onCopy} />
     </article>
+  );
+}
+
+function CopyToNode({ rowId, index, target, setTarget, copyTargets, onCopy }: { rowId: number; index: number; target: string; setTarget: (v: string) => void; copyTargets: { id: string; label: string; owner: Owner }[]; onCopy: (i: number, host: string, owner: Owner) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 border-t border-pi-border pt-2">
+      <label className="text-xs text-pi-text-muted" htmlFor={`copy-target-${rowId}`}>
+        Copy this job to a node's draft
+      </label>
+      <select id={`copy-target-${rowId}`} className={cn(selectCls, "h-8 w-44 text-xs")} value={target} onChange={(e) => setTarget(e.target.value)} data-testid="copy-target">
+        <option value="">— node/owner —</option>
+        {copyTargets.map((t) => (
+          <option key={`${t.id}/${t.owner}`} value={`${t.id}/${t.owner}`}>
+            {t.label} · {t.owner}
+          </option>
+        ))}
+      </select>
+      <Button variant="outline" size="sm" disabled={!target} onClick={() => { const [h, o] = target.split("/") as [string, Owner]; onCopy(index, h, o); }}>
+        <Copy className="h-4 w-4" aria-hidden /> Copy
+      </Button>
+    </div>
   );
 }

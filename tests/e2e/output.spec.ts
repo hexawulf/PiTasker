@@ -50,6 +50,9 @@ async function editTheBackupJob(page: import("@playwright/test").Page) {
 test.beforeEach(async ({ page }) => {
   fs.rmSync(SNIPPET_HOME, { recursive: true, force: true });
   fs.mkdirSync(SNIPPET_HOME, { recursive: true });
+  // these tests drive the flat row editor: the "All lines" view (4.0.2;
+  // the grouped Jobs view has its own spec, jobs-view.spec.ts)
+  await page.addInitScript(() => localStorage.setItem("pitasker:tasks-view", "lines"));
   await page.goto("/tasks");
   await expect(page.getByTestId("builder")).toBeVisible();
   // the hub caches snapshots for 60 s server-side and other tests in this
