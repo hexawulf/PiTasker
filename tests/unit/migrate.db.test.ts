@@ -41,7 +41,7 @@ describe.skipIf(!hasPg)("migrations", () => {
       expect((await migrationStatus(c)).baseline).toBe("needed");
       const r = await migrate(c, { log: quiet });
       expect(r.baselined).toBe(true);
-      expect(r.applied).toEqual(["0001_runs_and_session"]);
+      expect(r.applied).toEqual(["0001_runs_and_session", "0002_drafts"]);
       const tasks = await c.query("SELECT id, status FROM tasks ORDER BY id");
       expect(tasks.rows).toEqual([
         { id: 46, status: "running" },

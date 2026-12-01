@@ -18,6 +18,16 @@ const PUBLIC = new Set([
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+// Invariant R guard (4.0): the ONLY state-changing /api routes are the auth
+// ones (B2 adds the draft routes). A new non-GET route fails this exact-match
+// test, whatever it is. Never widen this list to make something pass.
+const MUTATING_ALLOWLIST = [
+  "POST /api/auth/change-password",
+  "POST /api/auth/firebase-login",
+  "POST /api/auth/login",
+  "POST /api/auth/logout",
+];
+
 type Layer = {
   route?: { path: string; methods: Record<string, boolean> };
   name?: string;
@@ -63,10 +73,15 @@ afterAll(() => server?.close());
 
 describe("every /api route requires a login", () => {
   it("finds the routes", () => {
-    expect(routes.length).toBeGreaterThan(25);
-    for (const r of ["GET /api/tasks", "POST /api/tasks/:id/runner", "GET /api/crontab/", "POST /api/crontab/backups/:name/restore", "GET /api/pitasker-logs/file", "GET /api/fleet", "GET /api/fleet/:host"]) {
+    expect(routes.length).toBeGreaterThanOrEqual(20);
+    for (const r of ["GET /api/tasks", "GET /api/crontab/", "GET /api/pitasker-logs/file", "GET /api/fleet", "GET /api/fleet/:host"]) {
       expect(routes).toContain(r);
     }
+  });
+
+  it("the non-GET /api routes are exactly the allowlist (auth)", () => {
+    const mutating = routes.filter((r) => !SAFE_METHODS.has(r.split(" ")[0])).sort();
+    expect(mutating).toEqual([...MUTATING_ALLOWLIST].sort());
   });
 
   it("answers 401 without a session (except the public list)", async () => {
@@ -106,7 +121,7 @@ describe("every /api route requires a login", () => {
 describe("request guards", () => {
   it("enforces sameOrigin (JSON Content-Type, Origin, Referer, Sec-Fetch-Site) on EVERY state-changing /api route", async () => {
     const mutating = routes.filter((r) => !SAFE_METHODS.has(r.split(" ")[0]));
-    expect(mutating.length).toBeGreaterThanOrEqual(13);
+    expect(mutating.length).toEqual(MUTATING_ALLOWLIST.length);
 
     const failures: string[] = [];
     for (const r of mutating) {

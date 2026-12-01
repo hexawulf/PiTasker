@@ -1,16 +1,16 @@
 // PiTasker server bootstrap.
 //   env check ─► schema check (refuses to start with pending migrations)
-//   ─► reset stale run state ─► schedule PiTasker-run tasks ─► listen
+//   ─► reset stale run state ─► one-time legacy tasks export ─► listen
+// 4.0: no scheduler, no runner (Invariant R) — the crontab runs every job.
 import "dotenv/config";
 import path from "path";
 import { fileURLToPath } from "url";
 import connectPgSimple from "connect-pg-simple";
 import session from "express-session";
 import { createApp, findStaticDir } from "./app";
-import { config } from "./config";
 import { pool } from "./db";
+import { exportLegacyTasks } from "./services/legacyExport";
 import { logRetentionService } from "./services/logRetentionService";
-import { taskScheduler } from "./services/taskScheduler";
 import { storage } from "./storage";
 import { version } from "./version";
 // @ts-expect-error — plain ESM shared with scripts/migrate.mjs
@@ -48,9 +48,9 @@ async function main() {
     console.warn(`[server] reset stale state: ${stale.runs} run(s) interrupted, ${stale.cronTasks} crontab task(s) and ${stale.ownTasks} PiTasker task(s) no longer "running", ${stale.futureLastRun} future last_run cleared`);
   }
 
-  const tasks = await storage.getAllTasks();
-  taskScheduler.syncAll(tasks);
-  console.log(`[scheduler] time zone ${config.timeZone}; PiTasker runs ${taskScheduler.scheduledIds().length} task(s), the crontab runs ${tasks.filter((t) => t.isSystemManaged !== false).length}`);
+  // The tasks tables are retired in 4.0: their contents leave once, as JSON.
+  const legacy = await exportLegacyTasks();
+  if (legacy) console.log(`[server] exported the retired tasks tables to ${legacy}`);
 
   logRetentionService.startScheduledCleanup();
 
@@ -66,7 +66,6 @@ async function main() {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[server] ${signal} received; shutting down`);
-    taskScheduler.stopAll();
     server.close(() => {
       void pool.end().finally(() => process.exit(0));
     });

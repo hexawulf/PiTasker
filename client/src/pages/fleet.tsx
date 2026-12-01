@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { Link, useLocation, useSearch } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronDown, ExternalLink, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, ChevronDown, RefreshCw, Search } from "lucide-react";
 import type { FleetHost, FleetResponse, HintKind } from "@shared/fleet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,8 +18,9 @@ import { cn } from "@/lib/utils";
  * Fleet (P3, read-only): everything scheduled on every host — crontabs,
  * /etc/crontab, cron.d, run-parts and systemd timers — in each host's own
  * time zone, with cross-host hints. There is deliberately no edit, run,
- * delete or toggle control on this page; the hub's own user crontab links to
- * the Crontab tab, where editing lives.
+ * delete or toggle control on this page. 4.0: editing lives in no tab at all —
+ * the Crontab Builder (Tasks) lands in B2 and its output is installed by the
+ * operator, never by PiTasker (Invariant R).
  */
 
 const selectCls = "h-10 rounded-md border border-pi-border bg-pi-input px-2 text-sm text-pi-text";
@@ -106,11 +107,6 @@ function RowCard({ row, hubTz, showHost }: { row: Row; hubTz: string; showHost: 
           </dd>
         </div>
       </dl>
-      {row.editableHere && (
-        <Link href="/crontab" className="mt-2 inline-flex items-center gap-1 text-xs text-pi-accent-text underline-offset-2 hover:underline">
-          <ExternalLink className="h-3 w-3" aria-hidden /> Open in Crontab
-        </Link>
-      )}
     </li>
   );
 }
@@ -151,11 +147,6 @@ function JobsTable({ rows, hubTz }: { rows: Row[]; hubTz: string }) {
                 </td>
                 <td className="min-w-[12rem] max-w-[20rem] px-2.5 py-2">
                   <code className="break-all font-mono text-xs">{r.command}</code>
-                  {r.editableHere && (
-                    <Link href="/crontab" className="ml-2 text-xs text-pi-accent-text underline-offset-2 hover:underline">
-                      Crontab
-                    </Link>
-                  )}
                 </td>
                 <td className="px-2.5 py-2">
                   <div className="flex flex-wrap gap-1">

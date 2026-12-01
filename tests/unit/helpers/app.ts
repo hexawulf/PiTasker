@@ -6,7 +6,6 @@ import { createApp, type AppOptions } from "../../../server/app";
 import { hashPassword } from "../../../server/auth";
 import { pool } from "../../../server/db";
 import { storage } from "../../../server/storage";
-import { taskScheduler } from "../../../server/services/taskScheduler";
 
 export const PASSWORD = "correct horse battery staple";
 
@@ -19,8 +18,7 @@ export type Client = {
 };
 
 export async function resetDb() {
-  taskScheduler.stopAll();
-  await pool.query("TRUNCATE task_runs, tasks, users, session RESTART IDENTITY CASCADE");
+  await pool.query("TRUNCATE task_runs, tasks, users, session, drafts RESTART IDENTITY CASCADE");
 }
 
 export function setCrontab(text: string | null) {

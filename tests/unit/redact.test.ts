@@ -184,6 +184,13 @@ describe("redactCronLine (4.0: comments leave the node; jobs get the same name r
     ["#0 3 * * * db_pass=hunter2 /home/user/bin/x", `#0 3 * * * db_pass=${R} /home/user/bin/x`],
     // the generic rules still apply
     ["# curl -u ops:hunter2 https://example.org", `# curl -u ops:${R} https://example.org`],
+    // B0 r6 minor 1: an escaped quote inside a quoted value is part of the token — the tail never leaks
+    ['# DB_PASSWORD="ab\\"cd efgh"', `# DB_PASSWORD=${R}`],
+    ["#db_pass='ab\"cd efgh'", `#db_pass='${R}'`],
+    // B0 r6 minor 2: a JSON-style quoted key gets the name rule too
+    ["0 3 * * * curl -d '{\"hook_auth\":\"s3cret\"}' https://example.org", `0 3 * * * curl -d '{"hook_auth":"${R}"}' https://example.org`],
+    ["#{\"hook_auth\":\"s3cret\"} rotated", `#{"hook_auth":"${R}"} rotated`],
+    ["#{\"token\":\"s3cret\"} rotated", `#{"token":"${R}"} rotated`],
   ])("redacted: %s", (input, expected) => expect(redactCronLine(input)).toBe(expected));
 
   it.each([

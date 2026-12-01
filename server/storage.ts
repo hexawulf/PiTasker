@@ -100,6 +100,11 @@ export class DatabaseStorage {
     return row;
   }
 
+  /** Every run row, oldest first (the one-time legacy export; the runner is gone in 4.0). */
+  async allRuns(): Promise<TaskRun[]> {
+    return db.select().from(taskRuns).orderBy(taskRuns.taskId, taskRuns.startedAt, taskRuns.id);
+  }
+
   /** The newest run of each task. */
   async latestRuns(): Promise<Map<number, RunSummary>> {
     const r = await pool.query(

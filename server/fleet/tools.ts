@@ -1,6 +1,8 @@
-// The only way the fleet collector runs a program: execFile with a fixed argv
-// (never a shell, never a path or argument from a request), a timeout and an
-// output cap.
+// The only way server code runs a program: execFile with a fixed argv (never
+// a shell, never a path or argument from a request), a timeout, an output cap
+// and the READ_ONLY_ARGV allowlist below (Invariant R). Every child_process
+// import in server/ lives here; the guard test in tests/unit/invariant-r.test.ts
+// fails if another module imports child_process.
 //
 // Tests (VITEST / PITASKER_E2E set): systemctl, journalctl, timedatectl and
 // crontab must resolve to a file inside PITASKER_FAKE_BIN_DIR (the fakes in
@@ -18,7 +20,7 @@ export type FleetPaths = {
   etcDir: string;
   binDir: string;
   rootSnapshot: string;
-  /** zk's home (the parent of binDir): ~ and $HOME in zk's jobs. */
+  /** The user's home (the parent of binDir): ~ and $HOME in their jobs. */
   homeDir: string;
   user: string;
   uid: number;
@@ -43,7 +45,7 @@ export function fleetPaths(env: NodeJS.ProcessEnv = process.env): FleetPaths {
   if (testMode()) {
     const real = [
       ["PITASKER_ETC_DIR", p.etcDir, (v: string) => path.resolve(v) === "/etc"],
-      // The real bin dir only (a checkout under /home/zk must still be able to run the E2E fixtures).
+      // The real bin dir only (a checkout in the running user's home must still be able to run the E2E fixtures).
       ["PITASKER_BIN_DIR", p.binDir, (v: string) => within(v, path.join(os.userInfo().homedir, "bin"))],
       ["PITASKER_ROOT_CRON_SNAPSHOT", p.rootSnapshot, (v: string) => within(v, "/var/lib/pitasker")],
     ] as const;
@@ -99,8 +101,36 @@ export class ToolError extends Error {
 
 export type RunOpts = { timeoutMs?: number; maxBytes?: number; env?: NodeJS.ProcessEnv };
 
+/**
+ * Invariant R, enforced at the only exec point: every program server code may
+ * run, and the only argv it may be given. `crontab` may ONLY list; `systemctl`
+ * may only list timers; `git` may only read ls-files/status/rev-parse (the
+ * collector and scriptCheck prefix their own flags, so the subcommand is the
+ * first non-flag argument). Anything else — or a new program — is refused here,
+ * before anything is spawned. The guard test in tests/unit/invariant-r.test.ts
+ * fails on any server module that imports child_process directly.
+ */
+export const READ_ONLY_ARGV: Record<string, (argv: readonly string[]) => boolean> = {
+  crontab: (a) => a.length === 1 && a[0] === "-l",
+  journalctl: () => true, // a read-only journal query
+  // list-timers (the schedule view) and show (timer unit properties) — both read-only queries
+  systemctl: (a) => ["list-timers", "show"].includes(a.find((x) => !x.startsWith("-")) ?? ""),
+  timedatectl: (a) => a[0] === "show" && a.includes("Timezone"),
+  git: (a) => {
+    // Skip flags; "-C <dir>" takes a value, so the first bare word is the subcommand.
+    let i = 0;
+    while (i < a.length && a[i].startsWith("-")) i += a[i] === "-C" ? 2 : 1;
+    const sub = a[i];
+    return sub === "ls-files" || sub === "status" || sub === "rev-parse";
+  },
+};
+
 /** execFile(name, argv) → stdout. Rejects with ToolError (exit code + first stderr line). */
 export function runTool(name: string, argv: readonly string[], opts: RunOpts = {}): Promise<string> {
+  const allowed = READ_ONLY_ARGV[name];
+  if (!allowed || !allowed(argv)) {
+    return Promise.reject(new Error(`refusing to run ${name} ${argv.join(" ")}: not a read-only tool call (Invariant R)`));
+  }
   let bin: string;
   try {
     bin = toolPath(name);

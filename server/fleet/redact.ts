@@ -42,7 +42,9 @@ const HARMLESS = /^(true|false|null|none|nil|undefined|yes|no|on|off|\*+|x+|\[re
 const BT = "`";
 const SUBST = String.raw`\$\((?:[^()\r\n]|\((?:[^()\r\n]|\([^()\r\n]*\))*\))*\)|\$\([^\r\n]*|` + `${BT}[^${BT}\r\n]*${BT}?`;
 // An unclosed quote runs to the end of the line, like an unclosed `$(` (fail closed: `# DB_PASSWORD="hunter2`).
-const QUOTED = String.raw`"[^"\r\n]*"|'[^'\r\n]*'|"[^\r\n]*|'[^\r\n]*`;
+// An escaped quote is part of the quoted token, so a value like "ab\"cd efgh" runs to
+// its real closing quote and never leaks the tail after the escaped quote.
+const QUOTED = String.raw`"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|"[^\r\n]*|'[^\r\n]*`;
 /** A value regex source: tokens of SUBST | QUOTED | a plain char outside `stop` | a `$` that is not `$(`. */
 const value = (stop: string, notFirst = "") => `${notFirst}(?:${SUBST}|${QUOTED}|[^\\s"'${BT}$${stop}]|\\$(?!\\())+`;
 
@@ -135,8 +137,6 @@ export function redactLine(line: string): Redacted {
   return { text, count };
 }
 
-export const REDACTION_RULES = RULES.map((r) => r.name);
-
 /** An env name whose value is a secret by name alone. */
 export const SECRET_ENV_NAME = new RegExp(`(${SECRET_WORDS})$`, "i");
 
@@ -161,19 +161,24 @@ export const redact = (s: string) => redactLine(s).text;
  * want an upper-case name or a password|token|secret|api_key key. So any
  * `name = value` or `name: value` whose name ends in a secret word
  * (SECRET_WORDS, any case, spaces allowed) loses its value — the same name rule
- * redactEnv applies to live env lines. Active and commented-out jobs get the
+ * redactEnv applies to live env lines. The name may be followed by a quote before
+ * the separator, so a JSON-style `{"hook_auth":"s3cret"}` in a job or comment line
+ * is caught too (like the key-value rule). Active and commented-out jobs get the
  * same rule, so enabling a job in the Builder never reveals what the disabled
  * row hid. Fails closed: `$(…)` values are redacted too; only the placeholders
  * in HARMLESS stay. Over-redacting only locks that row in the Builder.
  */
 const CRON_SECRET_RE = new RegExp(
-  String.raw`(^|[^A-Za-z0-9_.])((?:[A-Za-z_][A-Za-z0-9_.-]*)?(?:${SECRET_WORDS}|PASSPHRASE))(\s*[=:]\s*)(${value("")})`,
+  String.raw`(^|[^A-Za-z0-9_.])((?:[A-Za-z_][A-Za-z0-9_.-]*)?(?:${SECRET_WORDS}|PASSPHRASE))` +
+    // a quoted key (JSON style) gets the key-value rule's stop set, so the value
+    // ends at its closing quote and JSON punctuation stays visible
+    String.raw`(?:(["']\s*[=:]\s*)(${value(",;&}[\\]")})|(\s*[=:]\s*)(${value("")}))`,
   "gi",
 );
 
 export function redactCronLine(line: string): string {
-  return redact(line).replace(CRON_SECRET_RE, (m, pre: string, key: string, sep: string, v: string) => {
-    const r = redactValue(v);
-    return r === null ? m : `${pre}${key}${sep}${r}`;
+  return redact(line).replace(CRON_SECRET_RE, (m, pre: string, key: string, qSep: string, qVal: string, sep: string, v: string) => {
+    const r = redactValue(qVal ?? v);
+    return r === null ? m : `${pre}${key}${qSep ?? sep}${r}`;
   });
 }

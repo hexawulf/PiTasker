@@ -46,21 +46,18 @@ test("theme toggle switches and persists", async ({ page }) => {
   await expect(html).toHaveClass(before === "dark" ? /light/ : /dark/);
 });
 
-test("keyboard shortcuts: ? help, g c / g t, n new task", async ({ page }) => {
-  await page.goto("/tasks");
-  await expect(page.getByTestId("new-task")).toBeVisible();
+test("keyboard shortcuts: ? help, g t / g l", async ({ page }) => {
+  await page.goto("/fleet");
   await page.keyboard.press("?");
   await expect(page.getByTestId("shortcuts-help")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("shortcuts-help")).toHaveCount(0);
   await page.keyboard.press("g");
-  await page.keyboard.press("c");
-  await expect(page).toHaveURL(/\/crontab$/);
-  await page.keyboard.press("g");
   await page.keyboard.press("t");
   await expect(page).toHaveURL(/\/tasks$/);
-  await page.keyboard.press("n");
-  await expect(page.getByTestId("task-editor")).toBeVisible();
+  await page.keyboard.press("g");
+  await page.keyboard.press("l");
+  await expect(page).toHaveURL(/\/logs$/);
 });
 
 test("the CSP is enforced and nothing violates it", async ({ page }) => {
@@ -68,17 +65,16 @@ test("the CSP is enforced and nothing violates it", async ({ page }) => {
   page.on("console", (m) => {
     if (/Content Security Policy/i.test(m.text())) violations.push(m.text());
   });
-  const res = await page.goto("/tasks");
+  const res = await page.goto("/fleet");
   expect(res?.headers()["content-security-policy"]).toContain("script-src 'self' 'sha256-");
-  await expect(page.getByTestId("new-task")).toBeVisible();
+  await expect(page.getByTestId("fleet-summary")).toBeVisible();
   expect(violations).toEqual([]);
 });
 
 for (const theme of ["light", "dark"] as const) {
-  for (const path of ["/tasks", "/crontab", "/logs", "/settings"]) {
+  for (const path of ["/tasks", "/fleet", "/logs", "/settings"]) {
     test(`axe: ${path} (${theme})`, async ({ page }) => {
       await page.addInitScript((t) => localStorage.setItem("pitasker-ui-theme", t), theme);
-      await page.request.post("/api/crontab/import", { data: {}, headers: { "Content-Type": "application/json" } });
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
@@ -89,18 +85,16 @@ for (const theme of ["light", "dark"] as const) {
 
 test.describe("mobile (390 px)", () => {
   test.use({ viewport: { width: 390, height: 844 } });
-  for (const path of ["/tasks", "/crontab", "/logs", "/settings"]) {
+  for (const path of ["/tasks", "/fleet", "/logs", "/settings"]) {
     test(`no horizontal scroll: ${path}`, async ({ page }) => {
-      await page.request.post("/api/crontab/import", { data: {}, headers: { "Content-Type": "application/json" } });
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       await expectNoHorizontalScroll(page);
     });
   }
-  test("task editor fits", async ({ page }) => {
+  test("the Tasks placeholder fits", async ({ page }) => {
     await page.goto("/tasks");
-    await page.getByTestId("new-task").click();
-    await expect(page.getByTestId("task-editor")).toBeVisible();
+    await expect(page.getByTestId("tasks-placeholder")).toBeVisible();
     await expectNoHorizontalScroll(page);
   });
 });

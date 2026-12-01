@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { CalendarClock, FileDiff, History, Layers, ListTodo, LogIn, Network, ShieldCheck, Terminal } from "lucide-react";
+import { CalendarClock, FileDiff, Layers, ListTodo, LogIn, Network, ShieldCheck, Terminal } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 // Public landing page for signed-out visitors on "/" (lazy chunk: signed-in users never load it).
@@ -24,23 +24,23 @@ function GitHubMark({ className = "" }: { className?: string }) {
 const FEATURES = [
   {
     icon: Layers,
-    title: "One runner per task",
-    text: "Each job runs from the crontab or from PiTasker's scheduler, never both. Moving a job between them edits the crontab and the scheduler in one step.",
+    title: "Read-only everywhere",
+    text: "PiTasker reads every crontab and helps you build a new one. It never writes a crontab and never runs a job, on any host — the live crontab is the source of truth.",
   },
   {
     icon: FileDiff,
-    title: "A diff before every write",
-    text: "See exactly what changes before the crontab is written. The old one is backed up first, the new one is read back, and a mismatch is rolled back.",
+    title: "A diff before you install",
+    text: "The Builder shows the generated crontab and the diff against the live one. You download it, review it and install it yourself; a hash check refuses if the crontab changed meanwhile.",
   },
   {
     icon: ShieldCheck,
     title: "Your crontab stays yours",
-    text: "Comments, section headers, env lines, @reboot and commented-out jobs are kept byte for byte. PiTasker only adds its own markers above its lines.",
+    text: "Comments, section headers, env lines, @reboot and commented-out jobs are kept byte for byte. Secrets are redacted before a line ever leaves its host.",
   },
   {
-    icon: History,
-    title: "Run history",
-    text: "Exit code, duration, stdout and stderr for every run PiTasker starts, and the last start of cron-run jobs from their logs or the cron journal.",
+    icon: CalendarClock,
+    title: "Readable schedules",
+    text: "“every 5 min”, “weekdays 06:30”, the next three runs in the host's time zone, and the same plain English for the schedules already in your fleet.",
   },
   {
     icon: CalendarClock,
@@ -94,8 +94,8 @@ function TasksPreview() {
         <ul className="divide-y divide-pi-border">
           <DemoJob name="backup-photos.sh" schedule="daily 03:40 · next in 5 h" runner="cron" status="ok" />
           <DemoJob name="disk-report.sh" schedule="weekdays 06:30" runner="cron" status="ok" />
-          <DemoJob name="cert-check.sh" schedule="every 6 h" runner="PiTasker" status="ok" />
-          <DemoJob name="sync-notes.sh" schedule="every 15 min · exit 1" runner="PiTasker" status="fail" />
+          <DemoJob name="cert-check.sh" schedule="every 6 h" runner="cron" status="ok" />
+          <DemoJob name="sync-notes.sh" schedule="every 15 min · exit 1" runner="cron" status="fail" />
         </ul>
       </div>
       <div className="mt-2 rounded-md bg-pi-terminal-bg p-3 font-mono text-[11px] leading-relaxed text-pi-terminal-text">
@@ -145,8 +145,8 @@ export default function Landing() {
             </p>
             <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">PiTasker</h1>
             <p className="mt-4 max-w-xl text-lg text-pi-text-muted">
-              A web UI for the crontab on your Raspberry Pi or Linux server: see, edit and run your jobs with a diff
-              before every write, keep a run history, and see what's scheduled across your whole fleet.
+              A web UI for the crontab on your Raspberry Pi or Linux server: read every crontab across your
+              fleet, build new ones with a diff before you install them — PiTasker never writes a crontab itself.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
