@@ -118,6 +118,11 @@ describe("the read-only exec helper refuses anything but its allowlist", () => {
     expect(READ_ONLY_ARGV.git(["--no-optional-locks", "-C", "/tmp/x", "rev-parse", "HEAD"])).toBe(true);
     expect(READ_ONLY_ARGV.git(["--no-optional-locks", "-C", "/tmp/x", "commit", "-m", "x"])).toBe(false);
     expect(READ_ONLY_ARGV.git(["--no-optional-locks", "-C", "/tmp/x", "push"])).toBe(false);
+    // r4 minor 3: config/exec overrides can make git run a program
+    expect(READ_ONLY_ARGV.git(["-ccore.fsmonitor=/tmp/evil", "ls-files"])).toBe(false);
+    expect(READ_ONLY_ARGV.git(["-c", "core.fsmonitor=/tmp/evil", "ls-files"])).toBe(false);
+    expect(READ_ONLY_ARGV.git(["--config-env=core.fsmonitor=EVIL", "status"])).toBe(false);
+    expect(READ_ONLY_ARGV.git(["--exec-path=/tmp", "rev-parse", "HEAD"])).toBe(false);
     expect(READ_ONLY_ARGV.timedatectl(["show", "-p", "Timezone", "--value"])).toBe(true);
     expect(READ_ONLY_ARGV.timedatectl(["set-timezone", "UTC"])).toBe(false);
   });

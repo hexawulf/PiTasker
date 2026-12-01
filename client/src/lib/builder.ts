@@ -27,6 +27,8 @@ export type BuilderRow = {
   text: string;
   /** Contains [REDACTED]: read-only (the hub never has the real value). */
   locked: boolean;
+  /** The text the row was loaded with (not saved): an edit that undoes itself restores it byte for byte. */
+  original?: string;
 };
 
 export type BuilderDoc = { rows: BuilderRow[]; trailingNewline: boolean };
@@ -36,7 +38,7 @@ let nextId = 1;
 /** Rows from a 4.0 snapshot's lines[] — byte-exact. */
 export function rowsFromLines(lines: SourceLine[], trailingNewline: boolean): BuilderDoc {
   return {
-    rows: lines.map((l) => ({ id: nextId++, kind: l.kind, text: l.text, locked: l.text.includes(REDACTED_MARK) })),
+    rows: lines.map((l) => ({ id: nextId++, kind: l.kind, text: l.text, original: l.text, locked: l.text.includes(REDACTED_MARK) })),
     trailingNewline,
   };
 }
@@ -49,7 +51,7 @@ export function newRow(kind: RowKind, text: string): BuilderRow {
 /** Rows from a saved draft's lines[] (the hub stored them without ids). */
 export function rowsFromDraft(lines: { kind: RowKind; text: string }[], trailingNewline: boolean): BuilderDoc {
   return {
-    rows: lines.map((l) => ({ id: nextId++, kind: l.kind, text: l.text, locked: l.text.includes(REDACTED_MARK) })),
+    rows: lines.map((l) => ({ id: nextId++, kind: l.kind, text: l.text, original: l.text, locked: l.text.includes(REDACTED_MARK) })),
     trailingNewline,
   };
 }
@@ -61,7 +63,7 @@ export function rowsFromLegacy(source: CrontabSource): { doc: BuilderDoc; warnin
   const texts = [...env, ...jobs];
   return {
     doc: {
-      rows: texts.map((t) => ({ id: nextId++, kind: t.includes("=") && !/^\S+\s+\S/.test(t) ? "env" : "job", text: t, locked: t.includes(REDACTED_MARK) })),
+      rows: texts.map((t) => ({ id: nextId++, kind: t.includes("=") && !/^\S+\s+\S/.test(t) ? "env" : "job", text: t, original: t, locked: t.includes(REDACTED_MARK) })),
       trailingNewline: true,
     },
     warning: "This node runs a 3.x agent: comments and blank lines are not shown (the order of env lines and jobs is rebuilt). Update the agent to 4.0 for a byte-exact view.",
@@ -94,6 +96,66 @@ export function parseJobLine(text: string): JobParts | null {
 /** Rebuild a job line from its parts (single spaces; an edit, not a no-op). */
 export function jobLine(parts: JobParts): string {
   return `${parts.prefix}${parts.schedule} ${parts.command}`.trimEnd();
+}
+
+/** A schedule that can go into a job line: a @macro or exactly five fields, and it parses. */
+export function isLineSchedule(expr: string): boolean {
+  const t = expr.trim();
+  if (!t || !parseCron(t).ok) return false;
+  return t.startsWith("@") ? !/\s/.test(t) : t.split(/\s+/).length === 5;
+}
+
+const LAYOUT_RE = /^(#\s*DISABLED\b[^:]*:\s*|#\s?)?(?:(@\w+)|(\S+)(\s+)(\S+)(\s+)(\S+)(\s+)(\S+)(\s+)(\S+))(\s*)(.*)$/s;
+
+/**
+ * Edit a job line's schedule and/or command and keep everything else as
+ * written: the separators between the five fields (aligned or tab-separated
+ * crontabs), the gap before the command, trailing whitespace and a CRLF line's
+ * `\r` (B2 review r4 M1). A five-field schedule replacing a five-field one
+ * keeps the old separators field by field; a macro or a change of shape is
+ * written single-spaced. Returns null when the text is not a job line.
+ */
+export function editJobLine(text: string, change: { schedule?: string; command?: string }): string | null {
+  const cr = text.endsWith("\r") ? "\r" : "";
+  const body = cr ? text.slice(0, -1) : text;
+  const m = LAYOUT_RE.exec(body);
+  if (!m || !parseJobLine(text)) return null;
+  const prefix = m[1] ?? "";
+  const oldFields = m[2] ? null : [m[3], m[5], m[7], m[9], m[11]];
+  const seps = m[2] ? null : [m[4], m[6], m[8], m[10]];
+  let gap = m[12];
+  const oldCommand = m[13];
+  let schedule = m[2] ?? oldFields!.map((f, i) => f + (seps![i] ?? "")).join("");
+  if (change.schedule !== undefined) {
+    const t = change.schedule.trim();
+    const newFields = t.startsWith("@") ? null : t.split(/\s+/);
+    schedule = oldFields && newFields && newFields.length === 5 ? newFields.map((f, i) => f + (seps![i] ?? "")).join("") : t;
+  }
+  let command = oldCommand;
+  if (change.command !== undefined) {
+    // keep the trailing whitespace the old command had (it is part of the line)
+    const trail = /\s*$/.exec(oldCommand)?.[0] ?? "";
+    command = change.command.trimEnd() + (change.command.trim() ? trail : "");
+  }
+  if (!gap && command) gap = " ";
+  if (!command.trim()) gap = "";
+  return `${prefix}${schedule}${gap}${command}${cr}`;
+}
+
+/**
+ * The text a job row gets after an edit: the edited line, or — when the edit
+ * undoes itself (same prefix, schedule and command as the row had when it was
+ * loaded) — the loaded text exactly, so edit + revert is byte-identical.
+ */
+export function editedRowText(row: Pick<BuilderRow, "text" | "original">, change: { schedule?: string; command?: string }): string | null {
+  const next = editJobLine(row.text, change);
+  if (next === null) return null;
+  const same = (a: string, b: string) => {
+    const pa = parseJobLine(a);
+    const pb = parseJobLine(b);
+    return !!pa && !!pb && pa.prefix === pb.prefix && pa.schedule.split(/\s+/).join(" ") === pb.schedule.split(/\s+/).join(" ") && pa.command.trim() === pb.command.trim();
+  };
+  return row.original !== undefined && same(next, row.original) ? row.original : next;
 }
 
 /** A job's name: a `# name: X` comment directly above, else nameForJob. */

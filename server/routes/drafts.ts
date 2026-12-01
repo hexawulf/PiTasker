@@ -10,6 +10,9 @@ import { wrapWith } from "./http";
 
 const router = express.Router();
 router.use(isAuthenticated);
+// The body is parsed here, behind the auth check: 2000 rows x 4000 chars of
+// JSON-escaped text (app.ts skips its 1mb parser for this router).
+router.use(express.json({ limit: "20mb" }));
 
 const wrap = wrapWith("drafts");
 

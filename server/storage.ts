@@ -1,4 +1,4 @@
-import { desc, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
   drafts,
   RUNS_KEEP,
@@ -13,7 +13,6 @@ import {
   type UpdateTask,
   type User,
 } from "@shared/schema";
-import { and, eq } from "drizzle-orm";
 import { db, pool } from "./db";
 
 export type RunSummary = Pick<TaskRun, "id" | "taskId" | "status" | "startedAt" | "finishedAt" | "durationMs" | "exitCode" | "trigger">;

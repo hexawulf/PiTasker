@@ -139,6 +139,32 @@ test("copy to the open node and owner appends to this document (B2 r3 minor 2)",
   await expect(page.getByTestId("diff-identical")).toBeVisible();
 });
 
+test("an aligned line edits and reverts byte for byte in Advanced (B2 r4 M1)", async ({ page }) => {
+  const job = diskWatch(page);
+  const expr = job.getByTestId("cron-expr");
+  await expect(expr).toBeVisible(); // "*/15  *  * * *" opens in Advanced
+  await expr.fill("*/20 * * * *");
+  await expect(page.getByTestId("diff")).toContainText("disk-watch");
+  // the edited line keeps the fixture's alignment
+  await expect(page.getByTestId("builder-preview")).toContainText("*/20  *  * * *");
+  await job.getByTestId("cron-expr").fill("*/15 * * * *");
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+  expect(await previewText(page)).toBe(LIVE.trim());
+});
+
+test("a six-field schedule never reaches the line (B2 r4 M2)", async ({ page }) => {
+  const job = diskWatch(page);
+  await job.getByTestId("cron-expr").fill("*/15 * * * * *");
+  await expect(job.getByTestId("cron-preview")).toContainText(/5 fields|five fields/);
+  // nothing changed in the file: the sixth field did not slide into the command
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+  expect(await previewText(page)).toBe(LIVE.trim());
+  // a half-typed schedule keeps the card (no raw-line editor mid-typing)
+  await job.getByTestId("cron-expr").fill("*/15 * *");
+  await expect(job.getByTestId("cron-expr")).toHaveValue("*/15 * *");
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+});
+
 test("a new blank crontab starts empty; the live file stays untouched", async ({ page }) => {
   await page.getByTestId("new-blank").click();
   await expect(page.getByText("No rows")).toBeVisible();
@@ -198,4 +224,9 @@ async function previewText(page: import("@playwright/test").Page): Promise<strin
     .map((l) => l.replace(/\u00A0/g, ""))
     .join("\n")
     .trim();
+}
+
+/** The disk-watch card (aligned in the fixture). Not by text: every card's script picker lists disk-watch. */
+function diskWatch(page: import("@playwright/test").Page) {
+  return page.locator('[data-testid="job-row"]:has(input[aria-label="Job name"][value="disk-watch"])');
 }

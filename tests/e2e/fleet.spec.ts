@@ -108,7 +108,7 @@ test("read-only: no edit/run/delete/toggle controls; secrets never shown; no lin
   // links with ?host=/?owner=) — none of them writes anything either.
   const links = page.locator("#main").getByRole("link");
   const hrefs = await links.evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute("href")));
-  expect(hrefs.every((h) => h === null || h === "#main" || ["/fleet", "/tasks", "/logs", "/settings"].some((t) => h === t || (h.startsWith(`${t}?`) && /^\?\S+$/.test(h.slice(t.length)) && !/[&?]text=/.test(h))))).toBe(true);
+  expect(hrefs.every((h) => h !== null && (h === "#main" || ["/fleet", "/tasks", "/logs", "/settings"].some((t) => h === t || (h.startsWith(`${t}?`) && /^\?\S+$/.test(h.slice(t.length)) && !/[&?]text=/.test(h)))))).toBe(true); // r4 minor 1: every link has an href
   expect(hrefs.filter((h) => h && h.startsWith("/tasks?")).length).toBeGreaterThan(0); // the Builder deep links
   await expect(page.getByRole("link", { name: "Open in Crontab" })).toHaveCount(0);
 });

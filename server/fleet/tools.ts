@@ -143,7 +143,10 @@ export const READ_ONLY_ARGV: Record<string, (argv: readonly string[]) => boolean
   // list-timers (the schedule view) and show (timer unit properties) — both read-only queries
   systemctl: (a) => ["list-timers", "show"].includes(subcommand("systemctl", a)),
   timedatectl: (a) => a[0] === "show" && a.includes("Timezone"),
-  git: (a) => ["ls-files", "status", "rev-parse"].includes(subcommand("git", a)),
+  // no config or exec overrides before the subcommand: `-c core.fsmonitor=<cmd>`
+  // (attached or not), --config-env and --exec-path can make git run a program
+  // (B2 review r4 minor 3)
+  git: (a) => !a.some((x) => /^(-c|--config-env|--exec-path)/.test(x)) && ["ls-files", "status", "rev-parse"].includes(subcommand("git", a)),
 };
 
 /** execFile(name, argv) → stdout. Rejects with ToolError (exit code + first stderr line). */

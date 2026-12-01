@@ -16,7 +16,8 @@ import type { CrontabSource, FleetHost, ScriptInfo } from "@shared/fleet";
 import { parseCron } from "@shared/cron";
 import { ApiError, api } from "@/lib/api";
 import {
-  jobLine,
+  editedRowText,
+  isLineSchedule,
   nameComment,
   newRow,
   parseJobLine,
@@ -284,17 +285,20 @@ export default function TasksPage() {
     }
   };
 
+  // Edits keep the line's own layout (separators, trailing space, CRLF) and an
+  // edit that undoes itself restores the loaded text byte for byte (r4 M1).
+  // The disabled marker stays in the prefix, so the schedule never gains a
+  // second "#". A schedule is written only when it is a @macro or exactly
+  // five fields that parse: a sixth field would otherwise slide into the
+  // command (r4 M2).
   const setSchedule = (r: BuilderRow, expr: string) => {
-    const parts = parseJobLine(r.text);
-    if (!parts) return;
-    // the disabled marker is parts.prefix; jobLine writes it back, so the
-    // schedule itself never gains a second "#"
-    patchRow(r.id, jobLine({ ...parts, schedule: expr }));
+    if (!isLineSchedule(expr)) return;
+    const next = editedRowText(r, { schedule: expr });
+    if (next !== null) patchRow(r.id, next);
   };
   const setCommand = (r: BuilderRow, command: string) => {
-    const parts = parseJobLine(r.text);
-    if (!parts) return;
-    patchRow(r.id, jobLine({ ...parts, command }));
+    const next = editedRowText(r, { command });
+    if (next !== null) patchRow(r.id, next);
   };
   // A disabled line's prefix carries information ("# ", "#0 4 …", or a whole
   // "# DISABLED <date> (reason):" marker). Remember it, so disabling again
@@ -303,11 +307,12 @@ export default function TasksPage() {
   const toggleEnabled = (r: BuilderRow) => {
     const parts = parseJobLine(r.text);
     if (!parts) return;
+    // only the marker changes: the rest of the line keeps its layout (r4 M1)
     if (parts.prefix) {
       lastPrefix.current.set(r.id, parts.prefix);
-      patchRow(r.id, jobLine({ ...parts, prefix: "" }));
+      patchRow(r.id, r.text.slice(parts.prefix.length));
     } else {
-      patchRow(r.id, `${lastPrefix.current.get(r.id) ?? "# "}${jobLine({ ...parts, prefix: "" })}`);
+      patchRow(r.id, `${lastPrefix.current.get(r.id) ?? "# "}${r.text}`);
     }
   };
 

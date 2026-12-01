@@ -40,9 +40,12 @@ export function createApp(opts: AppOptions = {}): Express {
     installCsp(app, opts.staticDir);
   }
 
-  // 1mb: a draft holds up to 2000 rows x 4000 chars (shared/schema.ts); 100kb
-  // rejected real drafts mid-size. Every route still validates with zod.
-  app.use(express.json({ limit: "1mb" }));
+  // 1mb for every route except the drafts, which parse their own body AFTER
+  // the auth check (server/routes/drafts.ts): a draft can hold 2000 rows x
+  // 4000 chars (shared/schema.ts), far over 1mb, but an unauthenticated
+  // client never gets a large body parsed (B2 review r4 minor 2).
+  const json1mb = express.json({ limit: "1mb" });
+  app.use((req, res, next) => (req.path.startsWith("/api/drafts/") ? next() : json1mb(req, res, next)));
   app.use(
     session({
       store: opts.sessionStore,

@@ -46,6 +46,20 @@ describe.skipIf(!hasPg)("drafts routes", () => {
     expect(again.body.baseHash).toBe("");
   });
 
+  it("a draft over 1mb saves (B2 review r4 minor 2); a big body without a session is refused before it is parsed", async () => {
+    // 600 rows x ~3000 chars ≈ 1.8 MB of JSON: over the app's 1mb parser, under the drafts router's limit
+    const big = { lines: Array.from({ length: 600 }, (_, i) => ({ kind: "comment" as const, text: `# ${String(i).padStart(4, "0")} ${"x".repeat(3000)}` })), trailingNewline: true };
+    const r = await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: big });
+    expect(r.status).toBe(200);
+    expect(((await c.req("GET", "/api/drafts/local/zk")).body as { doc: { lines: unknown[] } }).doc.lines).toHaveLength(600);
+    const anon = await startApp({ login: false });
+    try {
+      expect((await anon.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc: big })).status).toBe(401);
+    } finally {
+      anon.close();
+    }
+  });
+
   it("drafts are per node and owner", async () => {
     await c.req("PUT", "/api/drafts/local/zk", { baseHash: "", doc });
     await c.req("PUT", "/api/drafts/local/root", { baseHash: CURATED_HASH, doc });

@@ -18,6 +18,9 @@ import {
   rowsFromLegacy,
   rowsFromLines,
   serialize,
+  editJobLine,
+  editedRowText,
+  isLineSchedule,
 } from "@/lib/builder";
 
 const FIXTURES = path.join(__dirname, "..", "fixtures");
@@ -68,20 +71,69 @@ describe("round trip: every fixture is byte-identical", () => {
   });
 });
 
-describe("edit + revert is byte-identical", () => {
-  it("change a schedule, change it back", () => {
+describe("edit + revert is byte-identical (through the real edit path, B2 review r4 M1)", () => {
+  // what the page does: editedRowText for every schedule/command edit
+  const edit = (doc: ReturnType<typeof rowsFromLines>, id: number, change: { schedule?: string; command?: string }) => {
+    const row = doc.rows.find((r) => r.id === id)!;
+    row.text = editedRowText(row, change)!;
+  };
+
+  it("an aligned line from the fixture: schedule edit and back", () => {
     const text = read("crontab.curated");
     const { lines, trailingNewline } = linesOf(text);
     const doc = rowsFromLines(lines, trailingNewline);
-    const before = serialize(doc);
     const row = doc.rows.find((r) => r.kind === "job" && r.text.includes("disk-watch"))!;
-    const original = row.text; // the UI keeps the original text; an edit writes a rebuilt line
-    const parts = parseJobLine(row.text)!;
-    row.text = jobLine({ ...parts, schedule: "*/20 * * * *" }); // the edit
-    expect(serialize(doc)).not.toBe(before);
-    row.text = original; // the revert
-    expect(serialize(doc)).toBe(before);
+    expect(row.text).toMatch(/\*\/15 {2}\* {2}\* \* \* {3}/); // the fixture line really is aligned
+    edit(doc, row.id, { schedule: "*/20 * * * *" });
+    expect(row.text).toMatch(/^\*\/20 {2}\* {2}\* \* \* {3}/); // the edit keeps the alignment
+    expect(serialize(doc)).not.toBe(text);
+    edit(doc, row.id, { schedule: "*/15 * * * *" }); // what ScheduleBuilder emits: single spaces
+    expect(serialize(doc)).toBe(text);
   });
+
+  it.each([
+    ["tab-separated", "15\t7\t*\t*\t*\t/home/user/bin/x --flag"],
+    ["trailing space", "15 7 * * * /home/user/bin/x  "],
+    ["CRLF", "15 7 * * * /home/user/bin/x\r"],
+    ["disabled + aligned", "# 15  7 * * *   /home/user/bin/x"],
+    ["macro", "@daily   /home/user/bin/x"],
+  ])("%s: schedule and command edits keep the layout; reverting restores the line", (_label, line) => {
+    const doc = rowsFromLines([{ kind: "job", text: line }], true);
+    const id = doc.rows[0].id;
+    const parts = parseJobLine(line)!;
+    edit(doc, id, { command: `${parts.command.trim()} --more` });
+    if (line.endsWith("\r")) expect(doc.rows[0].text.endsWith("\r")).toBe(true);
+    expect(doc.rows[0].text).toContain("--more");
+    edit(doc, id, { command: parts.command.trim() });
+    expect(doc.rows[0].text).toBe(line);
+    if (!parts.schedule.startsWith("@")) {
+      edit(doc, id, { schedule: "30 7 * * *" });
+      expect(parseJobLine(doc.rows[0].text)!.schedule.split(/\s+/).join(" ")).toBe("30 7 * * *");
+      edit(doc, id, { schedule: parts.schedule.split(/\s+/).join(" ") });
+      expect(doc.rows[0].text).toBe(line);
+    }
+  });
+
+  it("editJobLine changes only the part it is given", () => {
+    expect(editJobLine("15  7 * * *   /bin/x", { schedule: "16 8 * * 1" })).toBe("16  8 * * 1   /bin/x");
+    expect(editJobLine("15  7 * * *   /bin/x", { command: "/bin/y" })).toBe("15  7 * * *   /bin/y");
+    expect(editJobLine("15 7 * * * /bin/x", { schedule: "@hourly" })).toBe("@hourly /bin/x");
+    expect(editJobLine("not a job line", { schedule: "1 2 3 4 5" })).toBeNull();
+  });
+});
+
+describe("isLineSchedule (B2 review r4 M2: a sixth field must never reach the line)", () => {
+  it.each([
+    ["0 0 1 1 *", true],
+    ["@daily", true],
+    ["@reboot", true],
+    ["0 0 1 1 * *", false],
+    ["0 0 1 1", false],
+    ["*/", false],
+    ["0 3 * * ", false],
+    ["@daily x", false],
+    ["", false],
+  ])("%j → %s", (expr, ok) => expect(isLineSchedule(expr)).toBe(ok));
 });
 
 describe("parseJobLine / jobLine", () => {
