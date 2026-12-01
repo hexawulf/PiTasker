@@ -23,18 +23,38 @@ const deny = (call: string, argv: readonly unknown[]) => {
 };
 
 function checkArgs(call: string, file: unknown, argv: unknown): void {
-  if (typeof file !== "string" || !crontabish(file)) return;
+  if (typeof file !== "string") return;
   const args = Array.isArray(argv) ? argv : [];
-  if (args.length !== ALLOWED.length || args.some((a, i) => a !== ALLOWED[i])) deny(call, args);
+  if (/\s/.test(file)) {
+    checkShellCommand(call, file); // spawn("crontab -r", { shell: true }) and friends
+    return;
+  }
+  if (crontabish(file)) {
+    if (args.length !== ALLOWED.length || args.some((a, i) => a !== ALLOWED[i])) deny(call, args);
+  } else {
+    checkWrapper(call, file, args); // sh -c "…crontab…" / env crontab …
+  }
 }
 
 function checkShellCommand(call: string, command: unknown): void {
   if (typeof command !== "string") return;
-  const m = /\bcrontab\b((?:\s+\S+)*?)(?:\s*[;&|<>]|\s*$)/.exec(command);
-  if (m) {
+  // EVERY crontab occurrence in the string, not just the first.
+  // greedy up to the next operator / crontab / end: the args ARE captured
+  // (a lazy group with \s in the lookahead stopped at zero args, so the check never saw them)
+  for (const m of command.matchAll(/\bcrontab\b((?:\s+\S+)*)(?=\s*(?:\bcrontab\b|[;&|<>]|$))/g)) {
     const args = m[1].trim().split(/\s+/).filter(Boolean);
     if (args.length !== ALLOWED.length || args.some((a, i) => a !== ALLOWED[i])) deny(call, args);
   }
+}
+
+const SHELL_WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "env"]);
+
+/** A call through a shell or env wrapper: every argument is checked as a command string. */
+function checkWrapper(call: string, file: string, argv: unknown): void {
+  const base = file.replaceAll("\\", "/").split("/").pop() ?? file;
+  if (!SHELL_WRAPPERS.has(base)) return;
+  const args = Array.isArray(argv) ? argv : [];
+  for (const a of args) checkShellCommand(call, a);
 }
 
 type AnyFn = (...args: never[]) => unknown;

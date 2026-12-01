@@ -40,6 +40,9 @@ describe("the suite-wide crontab spy (tests/setup/crontab-spy.ts)", () => {
     expect(() => cp.spawnSync("crontab", ["-l", "-u", "root"])).toThrow(/Invariant R violated/);
     expect(() => cp.exec("crontab -e")).toThrow(/Invariant R violated/);
     expect(() => cp.execSync("crontab -r")).toThrow(/Invariant R violated/);
+    // a "file" that is really a command line (spawn …, { shell: true })
+    expect(() => cp.spawn("crontab -r", { shell: true })).toThrow(/Invariant R violated/);
+    expect(() => cp.spawnSync("nice crontab -e", { shell: true })).toThrow(/Invariant R violated/);
     // the only allowed argv passes through to the (fake) binary
     fs.writeFileSync(process.env.FAKE_CRONTAB_FILE!, "# ok\n");
     expect(() => cp.execFile("crontab", ["-l"])).not.toThrow();
@@ -49,6 +52,12 @@ describe("the suite-wide crontab spy (tests/setup/crontab-spy.ts)", () => {
 });
 
 describe("static scan: server/ stays read-only", () => {
+  it("the helper uses the child_process DEFAULT import (the spy can only patch that shape)", () => {
+    const helper = fs.readFileSync(path.join(serverDir, "fleet", "tools.ts"), "utf8");
+    expect(helper).toContain('import cp from "child_process"');
+    expect(helper).not.toMatch(/import\s*\{[^}]*\}\s*from\s*["']child_process["']/); // named bindings would silently bypass tests/setup/crontab-spy.ts
+  });
+
   it("child_process is imported only by the read-only exec helper", () => {
     const offenders: string[] = [];
     for (const file of walk(serverDir)) {
@@ -109,7 +118,19 @@ describe("the read-only exec helper refuses anything but its allowlist", () => {
     expect(READ_ONLY_ARGV.git(["--no-optional-locks", "-C", "/tmp/x", "rev-parse", "HEAD"])).toBe(true);
     expect(READ_ONLY_ARGV.git(["--no-optional-locks", "-C", "/tmp/x", "commit", "-m", "x"])).toBe(false);
     expect(READ_ONLY_ARGV.git(["--no-optional-locks", "-C", "/tmp/x", "push"])).toBe(false);
+    // r4 minor 3: config/exec overrides can make git run a program
+    expect(READ_ONLY_ARGV.git(["-ccore.fsmonitor=/tmp/evil", "ls-files"])).toBe(false);
+    expect(READ_ONLY_ARGV.git(["-c", "core.fsmonitor=/tmp/evil", "ls-files"])).toBe(false);
+    expect(READ_ONLY_ARGV.git(["--config-env=core.fsmonitor=EVIL", "status"])).toBe(false);
+    expect(READ_ONLY_ARGV.git(["--exec-path=/tmp", "rev-parse", "HEAD"])).toBe(false);
     expect(READ_ONLY_ARGV.timedatectl(["show", "-p", "Timezone", "--value"])).toBe(true);
     expect(READ_ONLY_ARGV.timedatectl(["set-timezone", "UTC"])).toBe(false);
+  });
+
+  it("journalctl: queries pass, every mutator is refused (B2 r3 minor 5)", () => {
+    expect(READ_ONLY_ARGV.journalctl(["-o", "short-unix", "--since", "-2 days", "-t", "CRON"])).toBe(true);
+    for (const m of ["--vacuum-time=1d", "--vacuum-size=1M", "--rotate", "--flush", "--setup-keys", "--sync", "--relinquish-var", "--smart-relinquish-var", "--update-catalog"]) {
+      expect(READ_ONLY_ARGV.journalctl(["-o", "short-unix", m])).toBe(false);
+    }
   });
 });

@@ -29,7 +29,7 @@ export function NodeSelector({ hosts, value, onChange }: { hosts: FleetHost[]; v
         id="node-select"
         value={known ? value : HUB_ID}
         onChange={(e) => onChange(e.target.value)}
-        className={cn("h-9 min-w-0 flex-1 rounded-md border border-pi-border bg-pi-input px-2 text-sm text-pi-text sm:flex-none")}
+        className={cn("h-9 min-w-0 flex-1 rounded-md border border-pi-border bg-pi-input px-2 text-sm text-pi-text sm:flex-none sm:max-w-none max-w-[60vw]")}
         data-testid="node-select"
       >
         {hosts.map((h) => (

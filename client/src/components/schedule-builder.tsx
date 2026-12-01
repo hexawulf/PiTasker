@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { AlertCircle, CalendarClock } from "lucide-react";
 import { describeCron, FIELDS, nextRuns, parseCron, PRESETS } from "@shared/cron";
 import { Input } from "@/components/ui/input";
@@ -21,18 +21,39 @@ export function ScheduleBuilder({
   allowReboot: boolean;
 }) {
   const id = useId();
-  const parsed = parseCron(value);
-  const isMacro = value.trim().startsWith("@");
-  const fields = isMacro ? null : value.trim().split(/\s+/);
+  // What the operator is typing. It reaches onChange only once it is a whole
+  // schedule (a @macro or exactly five fields that parse): a half-typed
+  // "*/" or "0 3 * *" never lands in the crontab line (the card would turn
+  // into the raw-line editor mid-typing), and a sixth field never slides into
+  // the command (B2 review r4 M2, r3 minor 3). A new value from outside (a
+  // preset, a mode chip, a reload) replaces the text.
+  const [text, setText] = useState(value);
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    // adjust during render (react.dev "you might not need an effect")
+    setSeen(value);
+    setText(value);
+  }
+  const parsed = parseCron(text);
+  const isMacro = text.trim().startsWith("@");
+  const fields = isMacro ? null : text.trim().split(/\s+/);
   const five = fields && fields.length === 5 ? fields : null;
-  const runs = parsed.ok ? nextRuns(value, timeZone, 3) : [];
+  const shapeOk = parsed.ok && (isMacro ? !/\s/.test(text.trim()) : five !== null);
+  const runs = shapeOk ? nextRuns(text, timeZone, 3) : [];
   const rebootBlocked = parsed.ok && parsed.reboot && !allowReboot;
 
+  const update = (next: string) => {
+    setText(next);
+    const t = next.trim();
+    const p = parseCron(t);
+    const ok = p.ok && (t.startsWith("@") ? !/\s/.test(t) : t.split(/\s+/).length === 5);
+    if (ok && t !== value.trim()) onChange(t);
+  };
   const setField = (i: number, v: string) => {
     const cur = five ?? ["*", "*", "*", "*", "*"];
     const next = [...cur];
-    next[i] = v.replace(/\s+/g, "") || "*";
-    onChange(next.join(" "));
+    next[i] = v.replace(/\s+/g, "");
+    update(next.map((f) => f || "*").join(" "));
   };
 
   return (
@@ -60,13 +81,13 @@ export function ScheduleBuilder({
         </label>
         <Input
           id={`${id}-expr`}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
+          value={text}
+          onChange={(e) => update(e.target.value)}
           placeholder="*/5 * * * *"
           spellCheck={false}
           autoComplete="off"
           className="font-mono"
-          aria-invalid={!parsed.ok || rebootBlocked}
+          aria-invalid={!shapeOk || rebootBlocked}
           aria-describedby={`${id}-preview`}
           data-testid="cron-expr"
         />
@@ -96,10 +117,10 @@ export function ScheduleBuilder({
       )}
 
       <div id={`${id}-preview`} aria-live="polite" className="rounded-md border border-pi-border bg-pi-darker p-3 text-sm" data-testid="cron-preview">
-        {!parsed.ok ? (
+        {!parsed.ok || !shapeOk ? (
           <p className="flex items-start gap-2 text-pi-error">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            {parsed.error}
+            {!parsed.ok ? parsed.error : "A crontab line needs exactly five fields (minute hour day month weekday) or one @macro. Not saved until it does."}
           </p>
         ) : rebootBlocked ? (
           <p className="flex items-start gap-2 text-pi-error">
@@ -110,7 +131,7 @@ export function ScheduleBuilder({
           <>
             <p className="flex items-center gap-2 font-medium">
               <CalendarClock className="h-4 w-4 text-pi-accent-text" aria-hidden />
-              {describeCron(value)} <span className="font-normal text-pi-text-muted">({timeZone})</span>
+              {describeCron(text)} <span className="font-normal text-pi-text-muted">({timeZone})</span>
             </p>
             {runs.length > 0 && (
               <p className="mt-1 text-pi-text-muted">

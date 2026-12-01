@@ -145,6 +145,34 @@ export type Task = typeof tasks.$inferSelect;
 export type TaskRun = typeof taskRuns.$inferSelect;
 export type Draft = typeof drafts.$inferSelect;
 
+/** The Builder's draft document (jsonb in the drafts table): the rows as written. */
+const draftLineSchema = z
+  .object({ kind: z.enum(["job", "env", "comment", "blank"]), text: z.string().max(4000) })
+  .strict()
+  .refine((l) => l.kind === "blank" || l.text.length > 0, { message: "only blank rows may be empty" })
+  .refine((l) => !/[\r\n]/.test(l.text.replace(/\r$/, "")), { message: "a row is one line" }); // a single trailing \r is a CRLF file, not a second line
+
+export const draftDocSchema = z
+  .object({
+    lines: z.array(draftLineSchema).max(2000),
+    trailingNewline: z.boolean(),
+  })
+  .strict();
+
+export const DRAFT_NODE_RE = /^[a-z0-9-]{1,32}$/; // a fleet host id ("local" = the hub)
+export const DRAFT_OWNERS = ["zk", "root"] as const;
+
+/** PUT /api/drafts/:node/:owner — the only new write route of 4.0. */
+export const draftPutSchema = z
+  .object({
+    /** sha256 of the crontab the draft was loaded from ("" for a new blank one). */
+    baseHash: z.string().regex(/^[0-9a-f]{64}$|^$/, "baseHash must be a sha256 hex string or empty"),
+    doc: draftDocSchema,
+  })
+  .strict();
+
+export type DraftDoc = z.infer<typeof draftDocSchema>;
+
 /** What GET /api/tasks returns per task: the row plus where it stands. */
 export type TaskView = Task & {
   runner: "cron" | "pitasker";

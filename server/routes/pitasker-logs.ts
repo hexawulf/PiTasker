@@ -66,8 +66,11 @@ router.get("/file", async (req, res) => {
     try {
       const buf = Buffer.alloc(readBytes);
       await fh.read(buf, 0, readBytes, Math.max(0, stat.size - readBytes));
-      const lines = buf.toString("utf8").split("\n");
-      const tail = lines.slice(-101).join("\n").replace(/^\n+/, "");
+      const text = buf.toString("utf8");
+      const lines = text.split("\n");
+      const hadTrailingNewline = lines.length > 0 && lines[lines.length - 1] === "";
+      if (hadTrailingNewline) lines.pop();
+      const tail = lines.slice(-100).join("\n") + (hadTrailingNewline && lines.length ? "\n" : "");
       res.json({ content: tail });
     } finally {
       await fh.close();

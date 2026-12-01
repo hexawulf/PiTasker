@@ -22,10 +22,12 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 // ones (B2 adds the draft routes). A new non-GET route fails this exact-match
 // test, whatever it is. Never widen this list to make something pass.
 const MUTATING_ALLOWLIST = [
+  "DELETE /api/drafts/:node/:owner", // 4.0: throw a builder draft away
   "POST /api/auth/change-password",
   "POST /api/auth/firebase-login",
   "POST /api/auth/login",
   "POST /api/auth/logout",
+  "PUT /api/drafts/:node/:owner", // 4.0: the builder autosaves its draft
 ];
 
 type Layer = {
@@ -73,7 +75,7 @@ afterAll(() => server?.close());
 
 describe("every /api route requires a login", () => {
   it("finds the routes", () => {
-    expect(routes.length).toBeGreaterThanOrEqual(20);
+    expect(routes.length).toBeGreaterThanOrEqual(22);
     for (const r of ["GET /api/tasks", "GET /api/crontab/", "GET /api/pitasker-logs/file", "GET /api/fleet", "GET /api/fleet/:host"]) {
       expect(routes).toContain(r);
     }

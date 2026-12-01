@@ -43,14 +43,15 @@ async function main() {
     client.release();
   }
 
+  // The tasks tables are retired in 4.0: their contents leave once, as JSON —
+  // BEFORE the stale-state reset, so what was in the database is what is exported.
+  const legacy = await exportLegacyTasks();
+  if (legacy) console.log(`[server] exported the retired tasks tables to ${legacy}`);
+
   const stale = await storage.resetStaleState();
   if (stale.runs || stale.cronTasks || stale.ownTasks || stale.futureLastRun) {
     console.warn(`[server] reset stale state: ${stale.runs} run(s) interrupted, ${stale.cronTasks} crontab task(s) and ${stale.ownTasks} PiTasker task(s) no longer "running", ${stale.futureLastRun} future last_run cleared`);
   }
-
-  // The tasks tables are retired in 4.0: their contents leave once, as JSON.
-  const legacy = await exportLegacyTasks();
-  if (legacy) console.log(`[server] exported the retired tasks tables to ${legacy}`);
 
   logRetentionService.startScheduledCleanup();
 

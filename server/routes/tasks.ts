@@ -10,7 +10,6 @@ import { cachedCrontab } from "../crontab/cache";
 import { redact } from "../fleet/redact";
 import { isAuthenticated } from "../middleware/authMiddleware";
 import { cronSeenFor } from "../services/cronSeen";
-import { checkCommand } from "../services/scriptCheck";
 import { storage } from "../storage";
 import { cronStates } from "../crontab/sync";
 import { wrapWith } from "./http";
@@ -101,16 +100,6 @@ router.get(
     const run = await storage.getRun(id);
     if (!run) return res.status(404).json({ message: "Run not found" });
     res.json({ ...run, stdout: run.stdout === null ? null : redact(run.stdout), stderr: run.stderr === null ? null : redact(run.stderr) });
-  }),
-);
-
-router.get(
-  "/api/scripts/check",
-  isAuthenticated,
-  wrap(async (req, res) => {
-    const command = typeof req.query.command === "string" ? req.query.command : "";
-    if (!command.trim() || command.length > 1000) return res.status(400).json({ message: "command is required" });
-    res.json(await checkCommand(command));
   }),
 );
 

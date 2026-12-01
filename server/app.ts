@@ -14,6 +14,7 @@ import { installCsp, installSecurityHeaders } from "./security";
 import { sameOrigin } from "./middleware/sameOrigin";
 import authRoutes from "./routes/auth";
 import crontabRoutes from "./routes/crontab";
+import draftRoutes from "./routes/drafts";
 import { fleetRoutes } from "./routes/fleet";
 import type { FleetHub } from "./fleet/hub";
 import logsRoutes from "./routes/pitasker-logs";
@@ -39,7 +40,12 @@ export function createApp(opts: AppOptions = {}): Express {
     installCsp(app, opts.staticDir);
   }
 
-  app.use(express.json({ limit: "100kb" }));
+  // 1mb for every route except the drafts, which parse their own body AFTER
+  // the auth check (server/routes/drafts.ts): a draft can hold 2000 rows x
+  // 4000 chars (shared/schema.ts), far over 1mb, but an unauthenticated
+  // client never gets a large body parsed (B2 review r4 minor 2).
+  const json1mb = express.json({ limit: "1mb" });
+  app.use((req, res, next) => (req.path.startsWith("/api/drafts/") ? next() : json1mb(req, res, next)));
   app.use(
     session({
       store: opts.sessionStore,
@@ -68,6 +74,7 @@ export function createApp(opts: AppOptions = {}): Express {
   app.use("/api/crontab", crontabRoutes);
   app.use(opts.fleetHub ? fleetRoutes(() => opts.fleetHub!) : fleetRoutes());
   app.use("/api/pitasker-logs", logsRoutes);
+  app.use("/api/drafts", draftRoutes);
   app.use("/api", (_req, res) => res.status(404).json({ message: "Not found" }));
 
   if (opts.staticDir) {

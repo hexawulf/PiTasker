@@ -1,6 +1,6 @@
 // Public landing page on "/" for signed-out visitors (2.4.0): same-origin only, no CSP violations
 // or console errors, axe clean in both themes, no horizontal scroll at 390 px; Sign in → /login.
-// Signed in, "/" still goes to /tasks; signed-out deep links still go to /login.
+// Signed in, "/" goes to the home tab (Tasks, the Builder); signed-out deep links still go to /login.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll } from "./helpers";
@@ -88,9 +88,9 @@ test("signed-out deep link still goes to /login", async ({ browser }) => {
   await ctx.close();
 });
 
-test("signed in, / goes to the home tab (Fleet)", async ({ page }) => {
+test("signed in, / goes to the home tab (Tasks)", async ({ page }) => {
   await page.goto("/");
-  await expect(page).toHaveURL(/\/fleet$/);
+  await expect(page).toHaveURL(/\/tasks$/);
   await expect(page.getByTestId("landing-preview")).toHaveCount(0);
 });
 

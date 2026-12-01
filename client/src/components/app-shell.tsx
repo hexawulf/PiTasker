@@ -17,11 +17,11 @@ const TasksPage = lazy(() => import("@/pages/tasks"));
 const LogsPage = lazy(() => import("@/pages/logs"));
 const SettingsPage = lazy(() => import("@/pages/settings"));
 
-// 4.0: the Crontab tab is gone (Invariant R) and Tasks is a placeholder until
-// the Crontab Builder lands; the tab order (Tasks first) changes with it.
+// 4.0: the Crontab tab is gone (Invariant R). Tasks — the Crontab Builder —
+// is the home tab; Fleet stays read-only.
 export const TABS: { id: string; label: string; icon: ComponentType<{ className?: string }>; component: ComponentType }[] = [
-  { id: "fleet", label: "Fleet", icon: Globe, component: FleetPage },
   { id: "tasks", label: "Tasks", icon: ListChecks, component: TasksPage },
+  { id: "fleet", label: "Fleet", icon: Globe, component: FleetPage },
   { id: "logs", label: "Logs", icon: FileText, component: LogsPage },
   { id: "settings", label: "Settings", icon: SettingsIcon, component: SettingsPage },
 ];
