@@ -4,7 +4,7 @@
 // string byte for byte, so nothing normalises behind the user's back.
 // Advanced is the existing ScheduleBuilder (raw five fields + macros), with
 // the DOM/DOW=OR trap called out inline.
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { AlertCircle, Check, Copy } from "lucide-react";
 import { describeCron, nextRuns, parseCron } from "@shared/cron";
 import { buildWhen, readWhen, quietMinute, type WhenMode, type WhenState } from "@shared/when";
@@ -31,6 +31,35 @@ const nOr = (v: string, fallback: number, min: number, max: number): number => {
   const n = Number.parseInt(v, 10);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
+
+/**
+ * A number field that can be CLEARED while typing (B2 review r7 #3): an empty
+ * or half-typed field commits nothing until it parses, and blur restores the
+ * last committed value. `pad` keeps the two-digit display ("07") the modes had.
+ */
+function NumberField({ value, onCommit, min, max, pad = false, ...rest }: Omit<ComponentProps<typeof Input>, "value" | "onChange"> & { value: number; onCommit: (n: number) => void; min: number; max: number; pad?: boolean }) {
+  const shown = (n: number) => (pad ? String(n).padStart(2, "0") : String(n));
+  const [text, setText] = useState(shown(value));
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    // adjust during render: a value change from outside replaces the text,
+    // unless it is the echo of what was just typed and committed
+    setSeen(value);
+    if (shown(value) !== text) setText(shown(value));
+  }
+  return (
+    <Input
+      {...rest}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        const t = e.target.value.trim();
+        if (/^\d+$/.test(t)) onCommit(Math.min(max, Math.max(min, Number.parseInt(t, 10))));
+      }}
+      onBlur={() => setText(shown(value))}
+    />
+  );
+}
 
 /** Default state when the user switches a row into a mode it was not in. */
 function modeDefault(mode: WhenMode, usedMinutes: number[]): WhenState {
@@ -137,16 +166,16 @@ export function WhenBuilder({
           {parsed.unit === "minutes" ? (
             <p className="flex flex-wrap items-center gap-1.5 text-sm">
               Every
-              <Input aria-label="Every N minutes" className="h-8 w-16 px-2 font-mono" value={String(parsed.every)} onChange={(e) => emit({ ...parsed, every: nOr(e.target.value, parsed.every, 1, 59) })} />
+              <NumberField aria-label="Every N minutes" className="h-8 w-16 px-2 font-mono" value={parsed.every} onCommit={(n) => emit({ ...parsed, every: n })} min={1} max={59} />
               minutes, starting at minute
-              <Input aria-label="Starting at minute" className="h-8 w-16 px-2 font-mono" value={String(parsed.start)} onChange={(e) => emit({ ...parsed, start: nOr(e.target.value, parsed.start, 0, 59) })} />
+              <NumberField aria-label="Starting at minute" className="h-8 w-16 px-2 font-mono" value={parsed.start} onCommit={(n) => emit({ ...parsed, start: n })} min={0} max={59} />
             </p>
           ) : (
             <p className="flex flex-wrap items-center gap-1.5 text-sm">
               Every
-              <Input aria-label="Every N hours" className="h-8 w-16 px-2 font-mono" value={String(parsed.every)} onChange={(e) => emit({ ...parsed, every: nOr(e.target.value, parsed.every, 1, 12) })} />
+              <NumberField aria-label="Every N hours" className="h-8 w-16 px-2 font-mono" value={parsed.every} onCommit={(n) => emit({ ...parsed, every: n })} min={1} max={12} />
               hours, at minute
-              <Input aria-label="At minute" className="h-8 w-16 px-2 font-mono" value={String(parsed.minute)} onChange={(e) => emit({ ...parsed, minute: nOr(e.target.value, parsed.minute, 0, 59) })} />
+              <NumberField aria-label="At minute" className="h-8 w-16 px-2 font-mono" value={parsed.minute} onCommit={(n) => emit({ ...parsed, minute: n })} min={0} max={59} />
             </p>
           )}
           {/* usedMinutes are minute offsets: for the hour interval the relevant
@@ -157,7 +186,7 @@ export function WhenBuilder({
         <div className="space-y-2">
           <p className="flex flex-wrap items-center gap-1.5 text-sm">
             Every hour at minute
-            <Input aria-label="At minute" className="h-8 w-16 px-2 font-mono" value={String(parsed.minute)} onChange={(e) => emit({ ...parsed, minute: nOr(e.target.value, parsed.minute, 0, 59) })} />
+            <NumberField aria-label="At minute" className="h-8 w-16 px-2 font-mono" value={parsed.minute} onCommit={(n) => emit({ ...parsed, minute: n })} min={0} max={59} />
           </p>
           <QuietMinute used={usedMinutes} every={60} onPick={(m) => emit({ ...parsed, minute: m })} />
         </div>
@@ -166,25 +195,30 @@ export function WhenBuilder({
           {parsed.times.map((t, i) => (
             <p key={i} className="flex flex-wrap items-center gap-1.5 text-sm">
               Every day at
-              <Input
+              <NumberField
                 aria-label="Hour"
                 className="h-8 w-16 px-2 font-mono"
-                value={String(t.hour).padStart(2, "0")}
-                onChange={(e) => {
-                  const times = parsed.times.map((x, j) => (j === i ? { ...x, hour: nOr(e.target.value, t.hour, 0, 23) } : x));
+                value={t.hour}
+                onCommit={(n) => {
+                  const times = parsed.times.map((x, j) => (j === i ? { ...x, hour: n } : x));
                   emit({ ...parsed, times });
                 }}
+                min={0}
+                max={23}
+                pad
               />
               :
-              <Input
+              <NumberField
                 aria-label="Minute"
                 className="h-8 w-16 px-2 font-mono"
-                value={String(t.minute).padStart(2, "0")}
-                onChange={(e) => {
-                  const minute = nOr(e.target.value, t.minute, 0, 59);
+                value={t.minute}
+                onCommit={(minute) => {
                   // one line only when the minutes match: the rest keep their old value
                   emit({ ...parsed, times: parsed.times.map((x) => ({ hour: x.hour, minute })) });
                 }}
+                min={0}
+                max={59}
+                pad
               />
               {parsed.times.length > 1 && (
                 <button type="button" className="text-xs text-pi-text-muted underline-offset-2 hover:underline" onClick={() => emit({ ...parsed, times: parsed.times.filter((_, j) => j !== i) })}>
@@ -239,9 +273,9 @@ export function WhenBuilder({
           </p>
           <p className="flex flex-wrap items-center gap-1.5 text-sm">
             at
-            <Input aria-label="Hour" className="h-8 w-16 px-2 font-mono" value={String(parsed.hour).padStart(2, "0")} onChange={(e) => emit({ ...parsed, hour: nOr(e.target.value, parsed.hour, 0, 23) })} />
+            <NumberField aria-label="Hour" className="h-8 w-16 px-2 font-mono" value={parsed.hour} onCommit={(n) => emit({ ...parsed, hour: n })} min={0} max={23} pad />
             :
-            <Input aria-label="Minute" className="h-8 w-16 px-2 font-mono" value={String(parsed.minute).padStart(2, "0")} onChange={(e) => emit({ ...parsed, minute: nOr(e.target.value, parsed.minute, 0, 59) })} />
+            <NumberField aria-label="Minute" className="h-8 w-16 px-2 font-mono" value={parsed.minute} onCommit={(n) => emit({ ...parsed, minute: n })} min={0} max={59} pad />
           </p>
         </div>
       ) : active === "monthly" && parsed.mode === "monthly" ? (
@@ -249,16 +283,18 @@ export function WhenBuilder({
           <p className="flex flex-wrap items-center gap-1.5 text-sm">
             On day
             {parsed.days.map((d, i) => (
-              <Input
+              <NumberField
                 key={i}
                 aria-label={`Day ${i + 1}`}
                 className="h-8 w-16 px-2 font-mono"
-                value={String(d)}
-                onChange={(e) => {
+                value={d}
+                onCommit={(n) => {
                   const days = [...parsed.days];
-                  days[i] = nOr(e.target.value, d, 1, 28);
+                  days[i] = n;
                   emit({ ...parsed, days });
                 }}
+                min={1}
+                max={28}
               />
             ))}
             <button type="button" className="rounded-full border border-pi-border px-2.5 py-1 text-xs hover:bg-pi-card-hover" onClick={() => emit({ ...parsed, days: [...parsed.days, 15] })}>
@@ -272,9 +308,9 @@ export function WhenBuilder({
           </p>
           <p className="flex flex-wrap items-center gap-1.5 text-sm">
             of every month at
-            <Input aria-label="Hour" className="h-8 w-16 px-2 font-mono" value={String(parsed.hour).padStart(2, "0")} onChange={(e) => emit({ ...parsed, hour: nOr(e.target.value, parsed.hour, 0, 23) })} />
+            <NumberField aria-label="Hour" className="h-8 w-16 px-2 font-mono" value={parsed.hour} onCommit={(n) => emit({ ...parsed, hour: n })} min={0} max={23} pad />
             :
-            <Input aria-label="Minute" className="h-8 w-16 px-2 font-mono" value={String(parsed.minute).padStart(2, "0")} onChange={(e) => emit({ ...parsed, minute: nOr(e.target.value, parsed.minute, 0, 59) })} />
+            <NumberField aria-label="Minute" className="h-8 w-16 px-2 font-mono" value={parsed.minute} onCommit={(n) => emit({ ...parsed, minute: n })} min={0} max={59} pad />
           </p>
           <p className="text-xs text-pi-text-muted">Cron has no "last day of the month": use day 28 or a guard in the script.</p>
         </div>
@@ -288,11 +324,11 @@ export function WhenBuilder({
               </option>
             ))}
           </select>
-          <Input aria-label="Day" className="h-8 w-16 px-2 font-mono" value={String(parsed.day)} onChange={(e) => emit({ ...parsed, day: nOr(e.target.value, parsed.day, 1, 31) })} />
+          <NumberField aria-label="Day" className="h-8 w-16 px-2 font-mono" value={parsed.day} onCommit={(n) => emit({ ...parsed, day: n })} min={1} max={31} />
           at
-          <Input aria-label="Hour" className="h-8 w-16 px-2 font-mono" value={String(parsed.hour).padStart(2, "0")} onChange={(e) => emit({ ...parsed, hour: nOr(e.target.value, parsed.hour, 0, 23) })} />
+          <NumberField aria-label="Hour" className="h-8 w-16 px-2 font-mono" value={parsed.hour} onCommit={(n) => emit({ ...parsed, hour: n })} min={0} max={23} pad />
           :
-          <Input aria-label="Minute" className="h-8 w-16 px-2 font-mono" value={String(parsed.minute).padStart(2, "0")} onChange={(e) => emit({ ...parsed, minute: nOr(e.target.value, parsed.minute, 0, 59) })} />
+          <NumberField aria-label="Minute" className="h-8 w-16 px-2 font-mono" value={parsed.minute} onCommit={(n) => emit({ ...parsed, minute: n })} min={0} max={59} pad />
         </p>
       ) : (
         <p className="text-sm text-pi-text-muted">Pick a mode above; the cron string stays in Advanced.</p>

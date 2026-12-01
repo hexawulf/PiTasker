@@ -12,6 +12,16 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByTestId("builder")).toBeVisible();
 });
 
+/** The hub caches snapshots for 60 s server-side: earlier tests in this file
+ * change the fake crontab out of band, so tests that need the live rows as
+ * the fixture has them force a re-collect first (the stale-banner test's
+ * pattern). */
+async function forceFreshSnapshot(page: import("@playwright/test").Page) {
+  await page.evaluate(() => fetch("/api/fleet?refresh=1", { credentials: "same-origin" }));
+  await page.reload();
+  await expect(page.getByTestId("builder")).toBeVisible();
+}
+
 test("loads the hub crontab as rows; an untouched file round-trips byte for byte", async ({ page }) => {
   await expect(page.getByTestId("builder-preview")).toContainText("SHELL=/bin/bash");
   await expect(page.getByTestId("diff-identical")).toBeVisible();
@@ -243,6 +253,58 @@ test("a draft keeps the hash it was loaded from; the stale banner survives autos
   await expect(page.getByTestId("draft-status")).toContainText("Draft saved", { timeout: 10_000 });
   await page.reload();
   await expect(page.getByTestId("draft-stale")).toBeVisible();
+});
+
+test("clearing a job's name keeps the # name: line until blur; typing then does not garble (B2 r7 #2)", async ({ page }) => {
+  diskWatch(page).evaluate((el) => el.setAttribute("data-e2e-card", "dw"));
+  const name = () => page.locator('[data-e2e-card="dw"]').getByLabel("Job name");
+  // cleared: the field is empty but the # name: line STAYS (the old behavior
+  // deleted it at once and echoed the derived name back mid-typing)
+  await name().fill("");
+  await expect(name()).toHaveValue("");
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+  // typing a new name works, character by character
+  await name().pressSequentially("Disk watch am");
+  await expect(page.getByTestId("diff")).toContainText("added: # name: Disk watch am");
+
+  // cleared again: the line keeps the name it had (no instant deletion, no garble)
+  await name().fill("");
+  await expect(name()).toHaveValue("");
+  await expect(page.getByTestId("diff")).toContainText("added: # name: Disk watch am");
+  // blur while empty: NOW the line goes away (the file is identical again)
+  await name().press("Tab");
+  await expect(page.getByTestId("diff")).toHaveCount(0);
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+});
+
+test("a When builder number field can be cleared while typing; nothing is emitted until it parses (B2 r7 #3)", async ({ page }) => {
+  await forceFreshSnapshot(page);
+  const job = page.locator('[data-testid="job-row"]', { hasText: "4 7 * * *" }).first();
+  const minute = job.getByLabel("Minute").first();
+  await minute.fill("");
+  // the field stays empty and the file is untouched (nOr used to clamp back at once)
+  await expect(minute).toHaveValue("");
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+  await minute.pressSequentially("15");
+  // the schedule moved: re-find the card by its new cron string (B2 lesson)
+  const job15 = page.locator('[data-testid="job-row"]', { hasText: "15 7 * * *" }).first();
+  await expect(job15.getByLabel("Minute").first()).toHaveValue("15");
+  await expect(page.getByTestId("diff")).toContainText("added: 15 7 * * *");
+  // a half-typed value commits nothing; blur restores the committed one
+  await job15.getByLabel("Minute").first().fill("1x");
+  await job15.getByLabel("Minute").first().press("Tab");
+  await expect(job15.getByTestId("when-preview")).toContainText("15 7 * * *");
+});
+
+test("the copy-to-node list offers only hosts that have a crontab for that owner (B2 r7 #6)", async ({ page }) => {
+  await forceFreshSnapshot(page);
+  const job = page.locator('[data-testid="job-row"]', { hasText: "4 7 * * *" }).first();
+  const select = job.getByTestId("copy-target");
+  const options = await select.locator("option").evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
+  expect(options).toContain("local/zk"); // the open node × owner stays (append here)
+  // beta has a zk crontab but no root crontab in its snapshot: beta/root is not offered
+  expect(options).toContain("beta/zk");
+  expect(options).not.toContain("beta/root");
 });
 
 test("Fleet's host section links into the Builder for that node", async ({ page }) => {

@@ -118,7 +118,9 @@ export type RunOpts = { timeoutMs?: number; maxBytes?: number; env?: NodeJS.Proc
  * subcommand). Anything not listed here is treated as a valueless flag.
  */
 const FLAGS_WITH_VALUE: Record<string, Set<string>> = {
-  systemctl: new Set(["-p", "-t", "-H", "--host"]),
+  // -M/--machine take a host (or user@host): without them the parser would
+  // mistake the machine name for the subcommand (B2 review r7 #5)
+  systemctl: new Set(["-p", "-t", "-H", "--host", "-M", "--machine"]),
   git: new Set(["-C", "--git-dir", "--work-tree"]),
 };
 

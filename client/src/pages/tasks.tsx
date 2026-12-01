@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Copy, Lock, Plus, Trash2 } from "lucide-react";
-import type { CrontabSource, FleetHost, ScriptInfo } from "@shared/fleet";
+import type { CrontabSource, ScriptInfo } from "@shared/fleet";
 import { parseCron } from "@shared/cron";
 import { ApiError, api } from "@/lib/api";
 import { TypingInput } from "@/components/typing-input";
@@ -33,7 +33,9 @@ import {
   type BuilderRow,
   type RowKind,
 } from "@/lib/builder";
+import { installFileText, lockedRows, sha256Hex, withoutHeader } from "@/lib/output";
 import { CommandComposer, scriptOptions } from "@/components/command-composer";
+import { BuilderOutput } from "@/components/builder-output";
 import { NodeSelector, useFleet } from "@/components/node-selector";
 import { DiffDiagram } from "@/components/diff-dialog";
 import { WhenBuilder } from "@/components/when-builder";
@@ -63,7 +65,7 @@ export default function TasksPage() {
   const owner: Owner = ownerParam === "root" ? "root" : "zk";
   const [blank, setBlank] = useState(false);
 
-  const hosts = fleet.data?.hosts ?? [];
+  const hosts = useMemo(() => fleet.data?.hosts ?? [], [fleet.data]);
   // no silent fallback: a stale ?host= / localStorage id shows an error, never
   // the hub's crontab (which would then autosave to the wrong node's draft)
   const host = (hostId === HUB_ID ? hosts.find((h) => h.local) : hosts.find((h) => h.id === hostId)) ?? null;
@@ -115,7 +117,9 @@ export default function TasksPage() {
   // draft loaded from hash X stays tied to X even after the live file moves to
   // Y (that is what makes the stale banner and B3's install check honest).
   const initial = useMemo(() => {
-    if (blank) return { doc: { rows: [], trailingNewline: true }, baseHash: "" };
+    // a blank build still replaces the node's WHOLE crontab: its base is the
+    // live hash, so the snippet refuses if the node changed (B3 review r1 #2)
+    if (blank) return { doc: { rows: [], trailingNewline: true }, baseHash: source?.hash ?? "" };
     if (draft.data?.doc && hostId === draft.data.node && owner === draft.data.owner) return { doc: rowsFromDraft(draft.data.doc.lines, draft.data.doc.trailingNewline), baseHash: draft.data.baseHash };
     if (liveDoc) return { doc: liveDoc, baseHash: source?.hash ?? "" };
     return { doc: { rows: [], trailingNewline: true }, baseHash: "" };
@@ -198,6 +202,73 @@ export default function TasksPage() {
     resetDoc();
   };
 
+  // ─── verify loop (B3): waiting for install / Installed ✓ ──────────────────
+  // A draft is OPEN when the node's crontab could match it (4.0 lines). The
+  // draft's generated file — exactly what the snippet installs — is hashed
+  // and compared with the node's snapshot hash on every fleet refetch:
+  //   - differs        → "waiting for install"
+  //   - matches, and the draft was NOT loaded from that same hash → the
+  //     operator installed it (or the node moved to it out of band):
+  //     "Installed ✓", and the draft is closed (deleted) so the live file
+  //     is the source of truth again.
+  //   - matches and the draft was loaded from it → the draft never differed
+  //     (a revert): nothing to install, nothing to close.
+  const [installState, setInstallState] = useState<{ text: string; hash: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const text = installFileText(doc);
+    sha256Hex(text)
+      .then((hash) => live && setInstallState({ text, hash }))
+      .catch(() => live && setInstallState(null));
+    return () => {
+      live = false;
+    };
+  }, [doc]);
+  const liveHash = !blank && hasLines ? source?.hash : undefined;
+  // only trust the hash while it is the hash of THIS doc's text (the digest
+  // is async: a draft loading right after the live rows would otherwise
+  // compare the live hash against itself and look "installed")
+  const generatedText = installFileText(doc);
+  const installHash = installState?.text === generatedText ? installState.hash : null;
+  const draftOpen = !blank && !!draft.data && !!liveHash && installHash !== null;
+
+  // installed = the node holds exactly what the snippet installs (hash), or
+  // the same text: under PiTasker's header comment (the downloaded file; its
+  // time differs per download, so only the text can be compared), or with
+  // its locked rows redacted alike (changes-only applied by hand: the hub
+  // never has the real value, so the hash cannot match)
+  const matchesLive = installHash === liveHash || (hasLines && withoutHeader(liveText) === withoutHeader(generatedText));
+  const installDone = draftOpen && matchesLive && baseHash !== liveHash;
+  const waitingForInstall = draftOpen && !matchesLive;
+  // Installed ✓ belongs to ONE install (key × the hash the node moved to) and
+  // shows only while nothing new has been edited (B3 review r1 #1): the page
+  // then starts over from the installed file — the live rows, with the new
+  // live hash as the base — so the next edit saves a fresh draft that waits
+  // for ITS install, and its snippet checks against the right hash.
+  const [installedFor, setInstalledFor] = useState<{ key: string; hash: string } | null>(null);
+  const closing = useRef<string | null>(null);
+  useEffect(() => {
+    if (!installDone || !liveHash) return;
+    const once = `${key}\0${liveHash}`;
+    if (closing.current === once) return;
+    closing.current = once;
+    setInstalledFor({ key, hash: liveHash });
+    // close the draft: the node now IS this content
+    dropPendingSave();
+    qc.setQueryData(["/api/drafts", hostId, owner], null);
+    resetDoc();
+    void api("DELETE", `/api/drafts/${hostId}/${owner}`).catch(() => {
+      /* already gone */
+    });
+  }, [installDone, key, liveHash]); // eslint-disable-line react-hooks/exhaustive-deps -- once per install (closing guards it); hostId/owner/qc are stable for the key
+  const installVerified = installedFor?.key === key && installedFor.hash === liveHash && pristine && !draft.data;
+  // poll the fleet while a draft waits for its install to land
+  useEffect(() => {
+    if (!waitingForInstall) return;
+    const t = setInterval(() => void fleet.refetch(), 20_000);
+    return () => clearInterval(t);
+  }, [waitingForInstall]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ─── row helpers ──────────────────────────────────────────────────────────
   const scripts: ScriptInfo[] = useMemo(() => scriptOptions((host?.snapshot?.sources ?? []).flatMap((s) => (s.kind === "crontab" || s.kind === "etc-crontab" || s.kind === "cron.d" ? s.entries : []))), [host]);
   const usedMinutes = useMemo(() => {
@@ -221,11 +292,17 @@ export default function TasksPage() {
       return next;
     });
 
-  const duplicateRow = (i: number) =>
+  // a locked row holds [REDACTED]: a copy would carry the placeholder, never
+  // the value (B3 review r2 #2), so it is not duplicated or copied to a node
+  const refuseLocked = () =>
+    toast({ title: "This row is locked", description: "It holds a redacted secret ([REDACTED]); the hub never has the real value. Copy the line on the node itself." });
+  const duplicateRow = (i: number) => {
+    if (rows[i]?.locked) return refuseLocked();
     setRows((rs) => {
       const copy = newRow(rs[i].kind, rs[i].text);
       return [...rs.slice(0, i + 1), copy, ...rs.slice(i + 1)];
     });
+  };
 
   const deleteRow = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
 
@@ -239,11 +316,25 @@ export default function TasksPage() {
     setRows((rs) => [...rs, newRow(kind, text)]);
   };
 
+  // Copy targets (B2 review r7 #6): only hosts that actually have a crontab
+  // for that owner — offering the rest ended in a refusal that did not say
+  // why (and a 3.x target still says so when it is picked: it has a crontab
+  // source, just no lines[]). The open node × owner always stays in the list:
+  // copying to it appends to this document.
+  const copyTargets = useMemo(
+    () =>
+      hosts.flatMap((h) =>
+        OWNERS.filter((o) => (h.id === hostId && o === owner) || h.snapshot?.sources.some((s) => s.kind === "crontab" && s.owner === o)).map((o) => ({ id: h.id, label: h.label, owner: o })),
+      ),
+    [hosts, hostId, owner],
+  );
+
   // any failure ends in a toast, never an unhandled rejection (r6 #3)
   const copyToNode = (i: number, targetHost: string, targetOwner: Owner) =>
     copyToNodeUnsafe(i, targetHost, targetOwner).catch(() => toast({ title: "Could not copy", description: "The target's draft could not be read. Nothing was changed; try again." }));
   const copyToNodeUnsafe = async (i: number, targetHost: string, targetOwner: Owner) => {
     const row = rows[i];
+    if (row?.locked) return refuseLocked();
     if (!blank && targetHost === hostId && targetOwner === owner) {
       // the open document IS that draft: append here, or the next autosave
       // would overwrite the hub copy and drop the row (r3 minor 2)
@@ -289,8 +380,12 @@ export default function TasksPage() {
   // a loaded name comment gets its loaded text back when its name does, and a
   // comment this page inserted goes away when the name returns to the one the
   // job gets without it. A locked comment is never edited (r5 #3).
+  // An EMPTY name keeps the line for now: deleting it at once made the next
+  // keystroke garble the field (the derived name echoed back mid-typing, B2
+  // review r7 #2). The line goes away on blur, or turns into what is typed.
   const setName = (i: number, name: string) => {
     const clean = name.replace(/\s+/g, " ").trim().slice(0, 100);
+    if (!clean) return; // keep the # name: line until the field loses focus
     const prev = rows[i - 1];
     const isNameRow = prev?.kind === "comment" && /^#\s*name:\s*/i.test(prev.text);
     const derived = rowName([rows[i]], 0); // the name without a # name: comment
@@ -300,12 +395,20 @@ export default function TasksPage() {
     }
     if (isNameRow) {
       const loadedName = prev.original !== undefined ? /^#\s*name:\s*(.*?)\s*$/i.exec(prev.original.replace(/\r$/, ""))?.[1] : undefined;
-      if (!clean || (prev.original === undefined && clean === derived)) setRows((rs) => rs.filter((r) => r.id !== prev.id));
+      if (prev.original === undefined && clean === derived) setRows((rs) => rs.filter((r) => r.id !== prev.id));
       else if (loadedName !== undefined && clean === loadedName.replace(/\s+/g, " ").trim()) patchRow(prev.id, prev.original!);
       else patchRow(prev.id, nameComment(clean) + (prev.text.endsWith("\r") ? "\r" : ""));
     } else if (clean && clean !== derived) {
       setRows((rs) => [...rs.slice(0, i), newRow("comment", nameComment(clean)), ...rs.slice(i)]);
     }
+  };
+
+  // The name field lost focus still empty: NOW the # name: line goes away and
+  // the job falls back to the name derived from its line.
+  const nameBlurred = (i: number, typed: string) => {
+    if (typed.replace(/\s+/g, " ").trim()) return;
+    const prev = rows[i - 1];
+    if (prev?.kind === "comment" && /^#\s*name:\s*/i.test(prev.text) && !prev.locked) setRows((rs) => rs.filter((r) => r.id !== prev.id));
   };
 
   // A free-text row (env, comment, blank, or a line cron can't parse) takes the
@@ -407,7 +510,7 @@ export default function TasksPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,38%)]">
         {/* ── Rows ── */}
         <div className="space-y-2">
-          {rows.length === 0 && <p className="rounded-xl border border-dashed border-pi-border p-6 text-center text-sm text-pi-text-muted">No rows. Add one below — the output step (download / copy / install snippet) comes with the next release step, and a file with redacted rows will need its changes-only output.</p>}
+          {rows.length === 0 && <p className="rounded-xl border border-dashed border-pi-border p-6 text-center text-sm text-pi-text-muted">No rows yet. Add a job below — or take the output on the right when you are done. A file with redacted (locked) rows only gets the changes-only output.</p>}
           {rows.map((r, i) =>
             r.kind === "job" ? (
               <JobCard
@@ -419,11 +522,12 @@ export default function TasksPage() {
                 tz={tz}
                 scripts={scripts}
                 usedMinutes={usedMinutes}
-                hosts={hosts}
+                copyTargets={copyTargets}
                 onMove={moveRow}
                 onDuplicate={duplicateRow}
                 onDelete={deleteRow}
                 onName={setName}
+                onNameBlur={nameBlurred}
                 onSchedule={(expr) => setSchedule(r, expr)}
                 onCommand={(cmd) => setCommand(r, cmd)}
                 onToggle={() => toggleEnabled(r)}
@@ -491,9 +595,19 @@ export default function TasksPage() {
               <DiffDiagram before={blank ? "" : liveText} after={serialized} />
             )}
           </div>
-          <p className="text-xs text-pi-text-muted">
-            PiTasker never installs anything. The output (download, copy, install snippet) lands with 4.0's next step — the crontab stays read-only (Invariant R).
-          </p>
+          <BuilderOutput
+            doc={doc}
+            liveText={liveText}
+            baseHash={baseHash}
+            nodeId={hostId}
+            owner={owner}
+            hasLines={hasLines}
+            hasSource={!!source}
+            lockedLineNos={lockedRows(doc.rows)}
+            waiting={waitingForInstall && !installVerified}
+            installed={installVerified}
+          />
+          <p className="text-xs text-pi-text-muted">PiTasker never installs anything — Invariant R. The crontab stays read-only; you install the output yourself.</p>
         </div>
       </div>
     </section>
@@ -502,8 +616,8 @@ export default function TasksPage() {
 
 function LockedBadge() {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-pi-warning px-2 py-0.5 text-[10px] text-pi-warning" title="The node redacted a secret in this line; the hub never has the real value.">
-      <Lock className="h-3 w-3" aria-hidden /> locked ({REDACTED_MARK})
+    <span className="inline-flex items-center gap-1 rounded-full border border-pi-warning px-2 py-0.5 text-[10px] text-pi-warning" title="The node redacted a secret in this line; the hub never has the real value. Move the secret into a file the script sources, or edit the line on the node itself.">
+      <Lock className="h-3 w-3" aria-hidden /> locked — this line holds a redacted secret ({REDACTED_MARK})
     </span>
   );
 }
@@ -535,11 +649,12 @@ function JobCard({
   tz,
   scripts,
   usedMinutes,
-  hosts,
+  copyTargets,
   onMove,
   onDuplicate,
   onDelete,
   onName,
+  onNameBlur,
   onSchedule,
   onCommand,
   onToggle,
@@ -553,11 +668,12 @@ function JobCard({
   tz: string;
   scripts: ScriptInfo[];
   usedMinutes: number[];
-  hosts: FleetHost[];
+  copyTargets: { id: string; label: string; owner: Owner }[];
   onMove: (i: number, dir: -1 | 1) => void;
   onDuplicate: (i: number) => void;
   onDelete: (i: number) => void;
   onName: (i: number, name: string) => void;
+  onNameBlur: (i: number, typed: string) => void;
   onSchedule: (expr: string) => void;
   onCommand: (command: string) => void;
   onToggle: () => void;
@@ -597,7 +713,7 @@ function JobCard({
   return (
     <article className="space-y-2 rounded-xl border border-pi-border bg-pi-card p-3" data-testid="job-row">
       <div className="flex flex-wrap items-center gap-2">
-        <TypingInput aria-label="Job name" className="h-9 min-w-0 flex-1 font-medium" value={name} onValueChange={(v) => onName(index, v)} placeholder="Job name" />
+        <TypingInput aria-label="Job name" className="h-9 min-w-0 flex-1 font-medium" value={name} onValueChange={(v) => onName(index, v)} onBlur={(e) => onNameBlur(index, e.currentTarget.value)} placeholder="Job name" />
         <label className="flex items-center gap-1.5 text-xs text-pi-text-muted">
           <input type="checkbox" checked={!disabled} onChange={onToggle} className="h-4 w-4 accent-pi-accent" />
           Enabled
@@ -612,11 +728,11 @@ function JobCard({
         </label>
         <select id={`copy-target-${row.id}`} className={cn(selectCls, "h-8 w-44 text-xs")} value={target} onChange={(e) => setTarget(e.target.value)} data-testid="copy-target">
           <option value="">— node/owner —</option>
-          {hosts.flatMap((h) => OWNERS.map((o) => (
-            <option key={`${h.id}/${o}`} value={`${h.id}/${o}`}>
-              {h.label} · {o}
+          {copyTargets.map((t) => (
+            <option key={`${t.id}/${t.owner}`} value={`${t.id}/${t.owner}`}>
+              {t.label} · {t.owner}
             </option>
-          )))}
+          ))}
         </select>
         <Button variant="outline" size="sm" disabled={!target} onClick={() => { const [h, o] = target.split("/") as [string, Owner]; onCopy(index, h, o); }}>
           <Copy className="h-4 w-4" aria-hidden /> Copy

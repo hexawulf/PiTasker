@@ -229,7 +229,7 @@ export function HostSection({ host, rows, hubTz, filtered }: { host: FleetHost; 
           {crontabOwners.map((o) => (
             <Link
               key={o}
-              href={o === "root" ? `${tasksHref(host.id)}${host.id === "local" ? "?" : "&"}owner=root` : tasksHref(host.id)}
+              href={o === "root" ? `${tasksHref(host.id)}&owner=root` : tasksHref(host.id)}
               className={cn(pill, "border border-pi-border text-pi-text hover:border-pi-accent-text")}
               data-testid="edit-in-builder"
             >
