@@ -26,6 +26,20 @@ describe("which script a command runs", () => {
     const two = [script("/home/user/bin/a.sh"), script("/home/other/bin/a.sh")];
     expect(findScript("~/bin/a.sh", two)).toBeNull(); // ambiguous: no guess
   });
+
+  it("with the crontab owner, ~/ resolves in that owner's home only (4.0.2)", () => {
+    const two = [script("/home/user/bin/a.sh"), script("/home/other/bin/a.sh", { dirty: true }), script("/root/bin/a.sh", { tracked: false })];
+    expect(findScript("~/bin/a.sh", two, "user")?.path).toBe("/home/user/bin/a.sh");
+    expect(findScript("$HOME/bin/a.sh", two, "other")?.path).toBe("/home/other/bin/a.sh");
+    expect(findScript("~/bin/a.sh", two, "root")?.path).toBe("/root/bin/a.sh");
+    // the owner's home has no such script: no lint, even when another home has one
+    expect(findScript("~/bin/a.sh", [script("/home/other/bin/a.sh")], "user")).toBeNull();
+    // absolute paths ignore the owner
+    expect(findScript("/home/other/bin/a.sh", two, "user")?.path).toBe("/home/other/bin/a.sh");
+    // lintDoc passes the owner through
+    expect(lintDoc(doc(`0 1 * * * ~/bin/a.sh ${LOG}`), two, undefined, "other").map((l) => l.code)).toEqual(["script-dirty"]);
+    expect(lintDoc(doc(`0 1 * * * ~/bin/a.sh ${LOG}`), two, undefined, "user")).toEqual([]);
+  });
 });
 
 describe("lint rules (the plan's list)", () => {
@@ -98,6 +112,13 @@ describe("lint rules (the plan's list)", () => {
     expect(codes("API_TOKEN=abc123")).toEqual(["1:secret"]);
     expect(codes(`0 1 * * * DB_PASSWORD=x /bin/x ${LOG}`)).toEqual(["1:secret"]);
     expect(codes(`0 1 * * * /bin/x --config ~/.x ${LOG}`)).toEqual([]);
+  });
+
+  it("secret names: a bare secret word counts, a word glued to another does not (4.0.2)", () => {
+    for (const t of ["PASSWORD=x", "TOKEN=abc", "export SECRET=s", "APIKEY=k", "MY_API_KEY=k", "db_pass=x", "x; GITHUB_TOKEN=t /bin/x"]) expect(looksSecret(t)).toBe(true);
+    for (const t of ["MONKEY=1", "TURKEY=2", "PASSAGE=3", "BYPASS=1", "KEYBOARD=us", "TOKEN_FILE=x", "PASSWORD=$(cat ~/.p)", "TOKEN=~/.t"]) expect(looksSecret(t)).toBe(false);
+    expect(codes("PASSWORD=hunter2")).toEqual(["1:secret"]);
+    expect(codes("MONKEY=1")).toEqual([]);
   });
 
   it("more than 3 jobs in the same minute: one warning per set of jobs, never one per minute", () => {

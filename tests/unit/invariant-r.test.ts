@@ -128,6 +128,25 @@ describe("the read-only exec helper refuses anything but its allowlist", () => {
     expect(READ_ONLY_ARGV.git(["-c", "core.fsmonitor=/tmp/evil", "ls-files"])).toBe(false);
     expect(READ_ONLY_ARGV.git(["--config-env=core.fsmonitor=EVIL", "status"])).toBe(false);
     expect(READ_ONLY_ARGV.git(["--exec-path=/tmp", "rev-parse", "HEAD"])).toBe(false);
+    // 4.0.2 (FINAL review minor 1): a flag that takes a value hides it from the
+    // subcommand search, so any flag before the subcommand that isn't listed
+    // refuses the call (fail closed), whatever it is
+    expect(READ_ONLY_ARGV.systemctl(["--message", "show", "reboot"])).toBe(false);
+    expect(READ_ONLY_ARGV.systemctl(["--root", "show", "reboot"])).toBe(false);
+    expect(READ_ONLY_ARGV.systemctl(["--some-future-flag", "list-timers", "poweroff"])).toBe(false);
+    expect(READ_ONLY_ARGV.systemctl(["-q", "show", "reboot"])).toBe(false);
+    expect(READ_ONLY_ARGV.systemctl(["--message=x", "list-timers"])).toBe(false);
+    expect(READ_ONLY_ARGV.systemctl(["--machine=host-a", "list-timers"])).toBe(true);
+    expect(READ_ONLY_ARGV.systemctl(["-M"])).toBe(false);
+    expect(READ_ONLY_ARGV.git(["--namespace", "status", "commit", "-m", "x"])).toBe(false);
+    expect(READ_ONLY_ARGV.git(["--namespace=x", "status"])).toBe(false);
+    expect(READ_ONLY_ARGV.git(["--bare", "status"])).toBe(false);
+    expect(READ_ONLY_ARGV.git(["--git-dir=/tmp/x/.git", "rev-parse", "HEAD"])).toBe(true);
+    // flags after the read-only subcommand are its own options
+    expect(READ_ONLY_ARGV.systemctl(["show", "-p", "Id,TimersCalendar", "--", "a.timer"])).toBe(true);
+    // the collector's exact argv still pass
+    expect(READ_ONLY_ARGV.git(["--no-optional-locks", "-C", "/tmp/x", "status", "--porcelain=v1", "-z"])).toBe(true);
+    expect(READ_ONLY_ARGV.systemctl(["--user", "list-timers", "--all", "-o", "json", "--no-pager"])).toBe(true);
     expect(READ_ONLY_ARGV.timedatectl(["show", "-p", "Timezone", "--value"])).toBe(true);
     expect(READ_ONLY_ARGV.timedatectl(["set-timezone", "UTC"])).toBe(false);
   });
