@@ -15,7 +15,7 @@
 //   scheme://user:pass@host                     → scheme://user:[REDACTED]@host
 //
 //   NAME_KEY=value / FOO_AUTH=value (upper-case env assignment, e.g. before a
-//   command: "API_KEY=abc /home/zk/bin/x")   → NAME_KEY=[REDACTED]
+//   command: "API_KEY=abc /home/user/bin/x")   → NAME_KEY=[REDACTED]
 //
 // Deliberately *not* matched (tests/unit/redact.test.ts): "Failed password
 // for root" (no value), max_tokens=512 / token_count: 3 (the key doesn't
@@ -30,19 +30,27 @@ export const REDACTED = "[REDACTED]";
 type Rule = { name: string; re: RegExp; replace: (...m: string[]) => string };
 
 // Values we never treat as secrets: flags and placeholders, and — 4.0 — a
-// single command substitution that only READS the secret from elsewhere
-// (cat/pass/gpg/…). The output is computed on the host at run time and never
-// leaves it as a literal, so the substitution is a lookup. Anything else —
-// `$(true)abc123`, two substitutions with a literal between, `$(echo hunter2)`
-// (a literal smuggled into the command), quotes inside the body, a command
-// outside the allowlist — fails closed and is redacted exactly as before.
+// single command substitution that only READS the secret from a file or a
+// store (cat/pass/gpg/…). The output is computed on the host at run time and
+// never leaves it as a literal, so the substitution is a lookup. Everything
+// else fails closed and is redacted exactly as before:
+//   - a literal after or between substitutions: `$(true)abc123`,
+//     `"$(cat /f) hunter2 $(date)"`
+//   - a literal inside the body: `$(echo hunter2)`, `$(date +hunter2)`
+//   - shell metacharacters, so a second command can echo a literal:
+//     `cat ~/.pw 2>/dev/null || echo hunter2`, `base64 -d <<<aGVsbG8=`
+//   - quotes in the body, nested parens, or any command outside the
+//     read-only allowlist (`base64`, `date`, `hostname`, `printf`, …)
 const HARMLESS_RE = /^(true|false|null|none|nil|undefined|yes|no|on|off|\*+|x+|\[redacted\]|<redacted>|redacted|\$\{?[a-z_][a-z0-9_]*\}?|%s)$/i;
 
-/** Commands whose output is a lookup: they read a file or a store, they don't carry a literal. */
-const LOOKUP_CMDS = new Set(["cat", "head", "pass", "gpg", "sops", "git", "openssl", "base64", "secret-tool", "vault", "date", "hostname", "uuidgen"]);
+/** Commands that read a secret from a file or store. None of them can be made to print a literal given as an argument. */
+const LOOKUP_CMDS = new Set(["cat", "head", "pass", "gpg", "sops", "secret-tool", "vault"]);
 
 /** Exactly one command substitution, no nested parens. */
 const SUBST_RE = /^\$\(([^()]*)\)$/;
+
+/** Shell metacharacters in a substitution body: they can chain a command that echoes a literal (`||`, `;`, `<<<` …). */
+const SUBST_META = /[;&|<>`\n\r]/;
 
 /** Is this value never a secret? Placeholders, and allowlisted read-only lookups. */
 export function isHarmless(value: string): boolean {
@@ -50,6 +58,7 @@ export function isHarmless(value: string): boolean {
   const m = SUBST_RE.exec(value);
   if (!m) return false;
   const body = m[1].trim();
+  if (SUBST_META.test(body)) return false;
   const first = body.split(/\s+/)[0] ?? "";
   const cmd = first.replace(/^.*\//, "");
   return !body.includes('"') && !body.includes("'") && LOOKUP_CMDS.has(cmd);

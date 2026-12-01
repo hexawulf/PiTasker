@@ -259,12 +259,32 @@ export function crontabEntries(sourceKey: string, text: string, system: boolean,
  * and unparsable lines are "comment". Uses the same parser as the hub
  * (server/crontab/document.ts).
  */
+/**
+ * The redacted text of one crontab line (4.0). Env lines redact their value
+ * exactly like envLines (redactEnv: name-aware, case-insensitive, spacing
+ * tolerant — `db_pass=hunter2` and `HOOK_AUTH = s3cret` are caught here, where
+ * the generic line rules would miss them); every other line goes through
+ * redact(), like entries[].line. When nothing is redacted the raw line comes
+ * back byte-identical.
+ */
+export function redactedLineText(l: CronLine): string {
+  if (l.kind !== "env") return redact(l.raw);
+  const eq = l.raw.indexOf("=");
+  const valuePart = l.raw.slice(eq + 1).replace(/\r$/, "");
+  const lead = valuePart.slice(0, valuePart.length - valuePart.trimStart().length);
+  const rest = valuePart.slice(lead.length);
+  const value = rest.trim();
+  const red = redactEnv(l.envName!, value);
+  if (red === value) return l.raw;
+  return `${l.raw.slice(0, eq + 1)}${lead}${red}${rest.slice(value.length)}${valuePart.endsWith("\r") ? "\r" : ""}`;
+}
+
 export function crontabLines(text: string, system: boolean): { lines: SourceLine[]; trailingNewline: boolean } {
   const doc = parseCrontab(text, { system });
   const kind = (k: CronLine["kind"]): SourceLine["kind"] =>
     k === "job" || k === "disabled" ? "job" : k === "env" ? "env" : k === "blank" ? "blank" : "comment";
   return {
-    lines: doc.lines.map((l) => ({ kind: kind(l.kind), text: redact(l.raw) })),
+    lines: doc.lines.map((l) => ({ kind: kind(l.kind), text: redactedLineText(l) })),
     trailingNewline: doc.trailingNewline,
   };
 }

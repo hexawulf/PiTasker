@@ -116,6 +116,11 @@ describe("crontab additions", () => {
     ['DB_PASSWORD="$(echo hunter2)"', `DB_PASSWORD="${R}"`],
     // the substitution command is not on the lookup allowlist
     ["API_KEY=$(printf abc123def) /home/user/bin/x", `API_KEY=${R} /home/user/bin/x`],
+    // F2 (A6 round 2): no shell metacharacters in a lookup, and only commands that read a secret
+    ['DB_PASSWORD="$(cat ~/.pw 2>/dev/null || echo hunter2)"', `DB_PASSWORD="${R}"`],
+    ['API_KEY="$(base64 -d <<<aHVudGVyMg==)"', `API_KEY="${R}"`],
+    ['HC_TOKEN="$(date +hunter2)"', `HC_TOKEN="${R}"`],
+    ['DB_PASSWORD="$(gpg --decrypt \'~/.pw.gpg\')"', `DB_PASSWORD="${R}"`], // quotes inside the body
   ])("redacted: %s", (input, expected) => expect(redactLine(input).text).toBe(expected));
 
   it("env lines: secret names lose the whole value", () => {

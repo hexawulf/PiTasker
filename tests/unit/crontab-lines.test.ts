@@ -6,8 +6,8 @@ import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
 import { CrontabSourceSchema, SnapshotSchema, type Snapshot } from "@shared/fleet";
-import { crontabLines, sourceLines } from "../../server/fleet/collector";
-import { redact } from "../../server/fleet/redact";
+import { crontabLines, redactedLineText, sourceLines } from "../../server/fleet/collector";
+import { parseCrontab } from "../../server/crontab/document";
 
 const FIX = path.join(__dirname, "..", "fixtures");
 
@@ -29,7 +29,8 @@ function rebuild(lines: { text: string }[], trailingNewline: boolean): string {
 
 /** The same text with one redaction pass per line (what a 4.0 agent sends). */
 function redactedText(text: string): string {
-  return text.split("\n").map((l) => redact(l)).join("\n");
+  const doc = parseCrontab(text);
+  return doc.lines.map(redactedLineText).join("\n") + (doc.trailingNewline ? "\n" : "");
 }
 
 describe("crontabLines: ordered lines round-trip byte for byte", () => {
@@ -98,6 +99,23 @@ describe("crontabLines: ordered lines round-trip byte for byte", () => {
     expect(lines[0].text).not.toContain("hunter2");
     expect(lines[1].text).toContain("API_KEY=[REDACTED]");
     expect(lines[1].text).not.toContain("abc123def");
+  });
+
+  it("redacts env lines exactly like envLines (name-aware, case-insensitive, spacing tolerant)", () => {
+    // every one of these is caught by redactEnv (as envLines always did), where
+    // the generic line rules would send the value out unchanged
+    const cases: [string, string][] = [
+      ["db_pass=hunter2", "db_pass=[REDACTED]"],
+      ["HOOK_AUTH = s3cret", "HOOK_AUTH = [REDACTED]"],
+      ["slack_webhook=https://hooks.slack.com/services/T0/B0/XXXX", "slack_webhook=[REDACTED]"],
+      ["restic_key=abc", "restic_key=[REDACTED]"],
+    ];
+    for (const [raw, expected] of cases) {
+      const { lines } = crontabLines(`${raw}\n`, false);
+      expect(lines[0]).toEqual({ kind: "env", text: expected });
+    }
+    // a plain env line still round-trips byte-identically
+    expect(crontabLines("PATH = /usr/bin:/bin\n", false).lines[0]).toEqual({ kind: "env", text: "PATH = /usr/bin:/bin" });
   });
 
   it("sourceLines: no lines[] unless it is the whole file (count and length caps)", () => {

@@ -9,19 +9,20 @@ import { AgentHealthSchema, SnapshotSchema, type Snapshot } from "@shared/fleet"
 import { createAgentHandler } from "../../server/agent/app";
 import { createFailureLimiter, sha256Hex } from "../../server/agent/auth";
 import { agentConfig } from "../../server/agent/config";
-import { redact } from "../../server/fleet/redact";
+import { redactedLineText } from "../../server/fleet/collector";
+import { parseCrontab } from "../../server/crontab/document";
 // @ts-expect-error — plain ESM test helper
 import { materialize } from "../fleet/materialize.mjs";
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const TOKEN = "agent-test-token-0123456789abcdef0123456789abcdef";
 const HASH = sha256Hex(TOKEN);
-const ADDR = new Set(["127.0.0.1", "192.168.50.120", "::1", "10.77.0.4"]);
+const ADDR = new Set(["127.0.0.1", "192.0.2.10", "::1", "198.51.100.4"]);
 
 describe("agentConfig: refuses to start rather than listen wrongly", () => {
-  const ok = { PITASKER_AGENT_BIND: "192.168.50.120", PITASKER_AGENT_TOKEN_SHA256: HASH };
+  const ok = { PITASKER_AGENT_BIND: "192.0.2.10", PITASKER_AGENT_TOKEN_SHA256: HASH };
   it("accepts a local address and a hash; port defaults to 5017", () => {
-    expect(agentConfig(ok, ADDR)).toEqual({ bind: "192.168.50.120", port: 5017, tokenSha256: HASH });
+    expect(agentConfig(ok, ADDR)).toEqual({ bind: "192.0.2.10", port: 5017, tokenSha256: HASH });
     expect(agentConfig({ ...ok, PITASKER_AGENT_PORT: "6000" }, ADDR)).toMatchObject({ port: 6000 });
   });
   it.each([
@@ -213,7 +214,8 @@ describe("dist/agent.mjs (the bundle itself)", () => {
     expect(zk.lines).toBeDefined();
     expect(zk.lines!.length).toBeGreaterThan(0);
     const raw = fs.readFileSync(fx.FAKE_CRONTAB_FILE, "utf8");
-    const expected = raw.split("\n").map((l: string) => redact(l)).join("\n");
+    const expectedDoc = parseCrontab(raw);
+    const expected = expectedDoc.lines.map(redactedLineText).join("\n") + (expectedDoc.trailingNewline ? "\n" : "");
     expect(zk.lines!.map((l) => l.text).join("\n") + (zk.trailingNewline ? "\n" : "")).toBe(expected);
     expect(zk.lines!.some((l) => l.text.includes("HC_TOKEN=[REDACTED]"))).toBe(true);
     const h = await fetch(`http://127.0.0.1:${port}/api/agent/health`);
