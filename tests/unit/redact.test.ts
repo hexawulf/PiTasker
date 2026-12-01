@@ -131,9 +131,9 @@ describe("crontab additions", () => {
     ["API_KEY=$(true)abc123 /home/user/bin/x", `API_KEY=${R} /home/user/bin/x`],
     ['HC_TOKEN="$(cat /f) hunter2 $(date)"', `HC_TOKEN="${R}"`],
     ['DB_PASSWORD="$(echo hunter2)"', `DB_PASSWORD="${R}"`],
-    // the substitution command is not on the lookup allowlist
+    // no substitution is trusted, whatever its command
     ["API_KEY=$(printf abc123def) /home/user/bin/x", `API_KEY=${R} /home/user/bin/x`],
-    // F2 (A6 round 2): no shell metacharacters in a lookup, and only commands that read a secret
+    // F2 (A6 round 2): chained commands, here-strings, quoted bodies: all redacted whole
     ['DB_PASSWORD="$(cat ~/.pw 2>/dev/null || echo hunter2)"', `DB_PASSWORD="${R}"`],
     ['API_KEY="$(base64 -d <<<aHVudGVyMg==)"', `API_KEY="${R}"`],
     ['HC_TOKEN="$(date +hunter2)"', `HC_TOKEN="${R}"`],
@@ -153,6 +153,9 @@ describe("crontab additions", () => {
     expect(redactEnv("DB_PASSWORD", "$(pass show db)")).toBe(R);
     expect(redactEnv("DB_PASSWORD", "$(echo hunter2)")).toBe(R);
     expect(redactEnv("PATH", "/usr/bin:/bin")).toBe("/usr/bin:/bin");
+    // A6 r5 minor 2: a non-secret env name still gets the crontab name rule on its value
+    expect(redactEnv("NOTIFY_ARGS", "hook_auth=s3cret")).toBe(`hook_auth=${R}`);
+    expect(redactEnv("NOTIFY_ARGS", "--auth: s3cret -v")).toBe(`--auth: ${R} -v`);
     expect(redactEnv("MAILTO", '""')).toBe('""');
     expect(redactEnv("BACKUP_URL", "https://u:p4ss@h/x")).toBe(`https://u:${R}@h/x`);
   });
@@ -172,6 +175,10 @@ describe("redactCronLine (4.0: comments leave the node; jobs get the same name r
     // A6 r4 minor 2: `name: value` too
     ["#db_pass: hunter2", `#db_pass: ${R}`],
     ["# HOOK_AUTH: s3cret", `# HOOK_AUTH: ${R}`],
+    // A6 r5 minor 1: an unclosed quote fails closed (runs to the end of the line)
+    ['# DB_PASSWORD="hunter2', `# DB_PASSWORD=${R}`],
+    ["#db_pass='hunter2", `#db_pass=${R}`],
+    ['0 3 * * * API_KEY="hunter2 /home/user/bin/x', `0 3 * * * API_KEY=${R}`],
     // A6 r4 minor 1: an active job gets the same rule as its disabled form
     ["0 3 * * * db_pass=hunter2 /home/user/bin/x", `0 3 * * * db_pass=${R} /home/user/bin/x`],
     ["#0 3 * * * db_pass=hunter2 /home/user/bin/x", `#0 3 * * * db_pass=${R} /home/user/bin/x`],

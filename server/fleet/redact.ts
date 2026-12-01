@@ -41,7 +41,8 @@ const HARMLESS = /^(true|false|null|none|nil|undefined|yes|no|on|off|\*+|x+|\[re
 // unterminated `$(...` and backticks run to the end of the line (fail closed).
 const BT = "`";
 const SUBST = String.raw`\$\((?:[^()\r\n]|\((?:[^()\r\n]|\([^()\r\n]*\))*\))*\)|\$\([^\r\n]*|` + `${BT}[^${BT}\r\n]*${BT}?`;
-const QUOTED = String.raw`"[^"\r\n]*"|'[^'\r\n]*'`;
+// An unclosed quote runs to the end of the line, like an unclosed `$(` (fail closed: `# DB_PASSWORD="hunter2`).
+const QUOTED = String.raw`"[^"\r\n]*"|'[^'\r\n]*'|"[^\r\n]*|'[^\r\n]*`;
 /** A value regex source: tokens of SUBST | QUOTED | a plain char outside `stop` | a `$` that is not `$(`. */
 const value = (stop: string, notFirst = "") => `${notFirst}(?:${SUBST}|${QUOTED}|[^\\s"'${BT}$${stop}]|\\$(?!\\())+`;
 
@@ -139,10 +140,14 @@ export const REDACTION_RULES = RULES.map((r) => r.name);
 /** An env name whose value is a secret by name alone. */
 export const SECRET_ENV_NAME = new RegExp(`(${SECRET_WORDS})$`, "i");
 
-/** A crontab env line's value: fully redacted for secret names, else redactLine. */
+/**
+ * A crontab env line's value: fully redacted for secret names, else
+ * redactCronLine (4.0: `NOTIFY_ARGS=hook_auth=s3cret` gets the same name rule
+ * as every other crontab line, in envLines and lines[] alike).
+ */
 export function redactEnv(name: string, value: string): string {
   if (SECRET_ENV_NAME.test(name) && value !== "" && !HARMLESS.test(value.replace(/^(["'])(.*)\1$/, "$2"))) return REDACTED;
-  return redactLine(value).text;
+  return redactCronLine(value);
 }
 
 /** Shorthand: just the redacted text. */

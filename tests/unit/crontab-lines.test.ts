@@ -142,6 +142,8 @@ describe("crontabLines: ordered lines round-trip byte for byte", () => {
       const { lines } = crontabLines(`${raw}\n`, false);
       expect(lines[0]).toEqual({ kind: "env", text: expected });
     }
+    // A6 r5 minor 2: a secret inside a non-secret env value, in lines[] and envLines alike
+    expect(crontabLines("NOTIFY_ARGS=hook_auth=s3cret\n", false).lines[0]).toEqual({ kind: "env", text: "NOTIFY_ARGS=hook_auth=[REDACTED]" });
     // a plain env line still round-trips byte-identically
     expect(crontabLines("PATH = /usr/bin:/bin\n", false).lines[0]).toEqual({ kind: "env", text: "PATH = /usr/bin:/bin" });
   });
