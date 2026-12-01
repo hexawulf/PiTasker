@@ -1,5 +1,5 @@
 #!/bin/sh
-# Author:      0xWulf (zk@hexawulf.dev)
+# Author:      0xWulf (dev@0xwulf.dev)
 # Description: A fake `systemctl` for tests (never the real one). Answers the
 #              read calls the fleet collector makes from fixture files in
 #              $FAKE_FLEET_DIR; logs every argv to $FAKE_FLEET_LOG.

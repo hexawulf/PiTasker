@@ -29,7 +29,7 @@ describe("agentConfig: refuses to start rather than listen wrongly", () => {
     [{ PITASKER_AGENT_TOKEN_SHA256: HASH }, /BIND is not set/],
     [{ ...ok, PITASKER_AGENT_BIND: "0.0.0.0" }, /every interface/],
     [{ ...ok, PITASKER_AGENT_BIND: "::" }, /every interface/],
-    [{ ...ok, PITASKER_AGENT_BIND: "10.77.0.9" }, /not an address of this host/],
+    [{ ...ok, PITASKER_AGENT_BIND: "198.51.100.9" }, /not an address of this host/],
     [{ ...ok, PITASKER_AGENT_TOKEN_SHA256: "" }, /64-hex/],
     [{ ...ok, PITASKER_AGENT_TOKEN_SHA256: TOKEN }, /64-hex/],
     [{ ...ok, PITASKER_AGENT_PORT: "70000" }, /1-65535/],

@@ -29,7 +29,7 @@ const hosts = () => ["alpha", "beta", "gamma"].map((id) => ({ id, label: id.toUp
 
 describe("normalizeCommand", () => {
   it.each([
-    ["/home/zk/bin/x  >> /home/zk/logs/x.log 2>&1", null, "~/bin/x"],
+    ["/home/user/bin/x  >> /home/user/logs/x.log 2>&1", null, "~/bin/x"],
     ["~/bin/x >>~/logs/x.log", null, "~/bin/x"],
     ["$HOME/bin/x --a  --b", null, "~/bin/x --a --b"],
     ["/tmp/h/home/bin/x > /dev/null", "/tmp/h/home", "~/bin/x"],

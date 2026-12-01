@@ -1,5 +1,5 @@
 #!/bin/sh
-# Author:      0xWulf (zk@hexawulf.dev)
+# Author:      0xWulf (dev@0xwulf.dev)
 # Description: A fake `crontab` for tests (unit + E2E). Put it first on PATH
 #              (as `crontab`) and point FAKE_CRONTAB_FILE at a scratch file;
 #              the real crontab is never touched. Mirrors the real binary's

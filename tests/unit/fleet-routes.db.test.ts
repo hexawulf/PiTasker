@@ -18,14 +18,14 @@ beforeAll(async () => {
   await resetDb();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "pitasker-fleet-routes-"));
   const hub = createFleetHub({
-    hosts: [{ id: "piapps2", label: "piapps2", url: "http://127.0.0.1:1", token: "x".repeat(32), production: false }],
+    hosts: [{ id: "node-b", label: "node-b", url: "http://127.0.0.1:1", token: "x".repeat(32), production: false }],
     collectLocal: async () => {
       collects++;
       return local;
     },
     stateDir: dir,
     hubVersion: "2.1.0",
-    binMaster: "piapps2",
+    binMaster: "node-b",
     timeoutMs: 300,
   });
   c = await startApp({ app: { fleetHub: hub } });
@@ -41,7 +41,7 @@ describe.skipIf(!hasPg)("GET /api/fleet", () => {
     expect(r.status).toBe(200);
     expect(r.body.hosts.map((h: { id: string; status: string }) => [h.id, h.status])).toEqual([
       ["local", "online"],
-      ["piapps2", "offline"],
+      ["node-b", "offline"],
     ]);
   });
 
@@ -56,6 +56,6 @@ describe.skipIf(!hasPg)("GET /api/fleet", () => {
   });
 
   it("no write verbs", async () => {
-    for (const m of ["POST", "PUT", "PATCH", "DELETE"]) expect((await c.req(m, "/api/fleet/piapps2", {})).status).toBe(404);
+    for (const m of ["POST", "PUT", "PATCH", "DELETE"]) expect((await c.req(m, "/api/fleet/node-b", {})).status).toBe(404);
   });
 });

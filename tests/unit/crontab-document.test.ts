@@ -56,19 +56,19 @@ describe("classification", () => {
       "30 2 1 * *",
     ]);
     const report = jobs.find((j) => j.command.includes("report --date"))!;
-    expect(report.command).toBe('/home/zk/bin/report --date "$(date +\\%Y-\\%m-\\%d)" > /home/zk/logs/report-$(date +\\%F).log 2>&1');
+    expect(report.command).toBe('/home/user/bin/report --date "$(date +\\%Y-\\%m-\\%d)" > /home/user/logs/report-$(date +\\%F).log 2>&1');
   });
 
   it("keeps the command's own whitespace", () => {
-    const disk = listJobs(doc).find((j) => j.command.startsWith("/home/zk/bin/disk-watch"))!;
-    expect(disk.command).toBe("/home/zk/bin/disk-watch --quiet");
+    const disk = listJobs(doc).find((j) => j.command.startsWith("/home/user/bin/disk-watch"))!;
+    expect(disk.command).toBe("/home/user/bin/disk-watch --quiet");
   });
 
   it("recognises disabled lines but not ordinary comments", () => {
     const disabled = listJobs(doc).filter((j) => j.disabled);
     expect(disabled.map((j) => `${j.schedule} ${j.command}`)).toEqual([
-      "*/10 * * * * /home/zk/bin/old-sync",
-      "0 4 * * 0 /home/zk/bin/weekly-legacy",
+      "*/10 * * * * /home/user/bin/old-sync",
+      "0 4 * * 0 /home/user/bin/weekly-legacy",
     ]);
   });
 
@@ -76,7 +76,7 @@ describe("classification", () => {
     const backup = listJobs(doc).find((j) => j.command.includes("pg-backup"))!;
     expect(backup).toMatchObject({ managed: true, id: "0b5a2c1e-6f7d-4e3a-9c1b-2a3d4e5f6a7b", name: "Nightly DB backup" });
     expect(backup.markerIdx).toHaveLength(2);
-    const poll = listJobs(doc).find((j) => j.command.includes("linuxsvr-status-poll"))!;
+    const poll = listJobs(doc).find((j) => j.command.includes("status-poll"))!;
     expect(poll.managed).toBe(false);
     expect(poll.id).toBe(derivedId(poll.command));
   });
@@ -98,7 +98,7 @@ describe("edits touch only their own lines", () => {
   const doc = parseCrontab(CURATED);
 
   it("upsert of an unchanged unmarked line is a no-op (no markers added)", () => {
-    const poll = listJobs(doc).find((j) => j.command.includes("linuxsvr-status-poll"))!;
+    const poll = listJobs(doc).find((j) => j.command.includes("status-poll"))!;
     const next = upsertJob(doc, { id: poll.id, schedule: poll.schedule, command: poll.command, name: "Status poll" });
     expect(next).toBe(doc);
     expect(serializeCrontab(next)).toBe(CURATED);
@@ -108,18 +108,18 @@ describe("edits touch only their own lines", () => {
     const next = upsertJob(doc, {
       id: "0b5a2c1e-6f7d-4e3a-9c1b-2a3d4e5f6a7b",
       schedule: "4 7 * * *",
-      command: "/home/zk/bin/pg-backup pitasker >> /home/zk/logs/pg-backup.log 2>&1",
+      command: "/home/user/bin/pg-backup pitasker >> /home/user/logs/pg-backup.log 2>&1",
       name: "Nightly DB backup",
     });
     expect(serializeCrontab(next)).toBe(CURATED);
   });
 
   it("changing a schedule rewrites that line (plus markers) and nothing else", () => {
-    const poll = listJobs(doc).find((j) => j.command.includes("linuxsvr-status-poll"))!;
+    const poll = listJobs(doc).find((j) => j.command.includes("status-poll"))!;
     const next = serializeCrontab(upsertJob(doc, { id: poll.id, schedule: "*/10 * * * *", command: poll.command, name: "Status poll" }));
     const expected = CURATED.replace(
-      "*/5 * * * * /home/zk/bin/linuxsvr-status-poll",
-      `# PITASKER_ID:${poll.id}\n# PITASKER_COMMENT:Status poll\n*/10 * * * * /home/zk/bin/linuxsvr-status-poll`,
+      "*/5 * * * * /home/user/bin/status-poll",
+      `# PITASKER_ID:${poll.id}\n# PITASKER_COMMENT:Status poll\n*/10 * * * * /home/user/bin/status-poll`,
     );
     expect(next).toBe(expected);
   });
@@ -131,8 +131,8 @@ describe("edits touch only their own lines", () => {
   });
 
   it("a new job is appended with markers", () => {
-    const next = serializeCrontab(upsertJob(doc, { id: "new-1", schedule: "@hourly", command: "/home/zk/bin/new", name: "New\njob" }));
-    expect(next).toBe(`${CURATED}# PITASKER_ID:new-1\n# PITASKER_COMMENT:New job\n@hourly /home/zk/bin/new\n`);
+    const next = serializeCrontab(upsertJob(doc, { id: "new-1", schedule: "@hourly", command: "/home/user/bin/new", name: "New\njob" }));
+    expect(next).toBe(`${CURATED}# PITASKER_ID:new-1\n# PITASKER_COMMENT:New job\n@hourly /home/user/bin/new\n`);
   });
 
   it("appending to a crontab without a final newline keeps its last line intact", () => {
@@ -150,7 +150,7 @@ describe("edits touch only their own lines", () => {
     const next = serializeCrontab(removeJob(doc, "0b5a2c1e-6f7d-4e3a-9c1b-2a3d4e5f6a7b"));
     expect(next).toBe(
       CURATED.replace(
-        "# PITASKER_ID:0b5a2c1e-6f7d-4e3a-9c1b-2a3d4e5f6a7b\n# PITASKER_COMMENT:Nightly DB backup\n4 7 * * * /home/zk/bin/pg-backup pitasker >> /home/zk/logs/pg-backup.log 2>&1\n",
+        "# PITASKER_ID:0b5a2c1e-6f7d-4e3a-9c1b-2a3d4e5f6a7b\n# PITASKER_COMMENT:Nightly DB backup\n4 7 * * * /home/user/bin/pg-backup pitasker >> /home/user/logs/pg-backup.log 2>&1\n",
         "",
       ),
     );
@@ -161,8 +161,8 @@ describe("edits touch only their own lines", () => {
   });
 
   it("finds an unmarked line by command when the id is unknown", () => {
-    const next = serializeCrontab(removeJob(doc, "unknown", "/home/zk/bin/rotate-reports"));
-    expect(next).toBe(CURATED.replace("@daily /home/zk/bin/rotate-reports\n", ""));
+    const next = serializeCrontab(removeJob(doc, "unknown", "/home/user/bin/rotate-reports"));
+    expect(next).toBe(CURATED.replace("@daily /home/user/bin/rotate-reports\n", ""));
   });
 });
 
@@ -178,12 +178,12 @@ describe("system crontabs (/etc/crontab, /etc/cron.d: a user field)", () => {
 
   it("reads the user field (tabs, macros, disabled lines)", () => {
     const doc = parseCrontab(
-      "17 *\t* * *\troot\tcd / && run-parts --report /etc/cron.hourly\n@reboot zk /home/zk/bin/x\n# 0 3 * * * www-data /usr/bin/php cron.php\n5 * * * * bad user! x\n",
+      "17 *\t* * *\troot\tcd / && run-parts --report /etc/cron.hourly\n@reboot zk /home/user/bin/x\n# 0 3 * * * www-data /usr/bin/php cron.php\n5 * * * * bad user! x\n",
       { system: true },
     );
     expect(doc.lines.map((l) => [l.kind, l.schedule, l.user, l.command])).toEqual([
       ["job", "17 * * * *", "root", "cd / && run-parts --report /etc/cron.hourly"],
-      ["job", "@reboot", "zk", "/home/zk/bin/x"],
+      ["job", "@reboot", "zk", "/home/user/bin/x"],
       ["disabled", "0 3 * * *", "www-data", "/usr/bin/php cron.php"],
       ["job", "5 * * * *", "bad", "user! x"],
     ]);

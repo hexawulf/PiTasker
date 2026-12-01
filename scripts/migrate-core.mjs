@@ -1,4 +1,4 @@
-// Author:      0xWulf (zk@hexawulf.dev)
+// Author:      0xWulf (dev@0xwulf.dev)
 // Description: PiTasker schema migrations (docs/plans/2.0.md › P1 bug 9), the
 //              same approach as PiDeck 2.5 M0. Applies drizzle-kit's
 //              migrations/ (journal + SQL) with drizzle-orm's bookkeeping —

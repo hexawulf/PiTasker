@@ -1,9 +1,9 @@
 // The hub's fleet hosts (mirrors PiDeck's server/config.ts parseHosts):
-//   PITASKER_HOSTS=piapps2=http://192.168.50.120:5017,piapps4=http://10.77.0.4:5017
+//   PITASKER_HOSTS=node-b=http://192.0.2.20:5017,node-d=http://198.51.100.4:5017
 //   PITASKER_HOST_TOKEN_<ID>     the agent's token (id upper-cased, "-" → "_")
-//   PITASKER_HOST_LABELS=piapps2=piapps2 (LAN),…
-//   PITASKER_HOST_PRODUCTION=hwca-ap02            marked "production" in the UI
-//   PITASKER_BIN_MASTER=piapps2                   bin.git master for "bin replica differs"
+//   PITASKER_HOST_LABELS=node-b=node-b (LAN),…
+//   PITASKER_HOST_PRODUCTION=node-p            marked "production" in the UI
+//   PITASKER_BIN_MASTER=node-b                   bin.git master for "bin replica differs" (no default)
 // Strict: ids [a-z0-9-]{1,32} ("local" is the hub itself), URLs plain
 // http(s)://host[:port] (no credentials, path, query or fragment), a host
 // without a usable token is skipped. Warnings never include a token.
@@ -68,4 +68,6 @@ export function parseFleetHosts(env: NodeJS.ProcessEnv = process.env, warn: (msg
   return hosts;
 }
 
-export const binMasterId = (env: NodeJS.ProcessEnv = process.env) => (env.PITASKER_BIN_MASTER ?? "piapps2").trim() || null;
+/** The bin.git master host id for the "bin replica differs" hint. No default:
+ * unset (or empty) = no master, so no such hint. */
+export const binMasterId = (env: NodeJS.ProcessEnv = process.env) => (env.PITASKER_BIN_MASTER ?? "").trim() || null;

@@ -10,7 +10,7 @@
 //   not-in-bin   a zk/root job (or zk user timer) whose script is under the
 //                home but outside bin/, untracked, dirty or missing.
 //                Package scripts (/usr/…, /sbin/…) never get it.
-//   bin-differs  the host's bin HEAD differs from the master's (piapps2).
+//   bin-differs  the host's bin HEAD differs from PITASKER_BIN_MASTER's.
 //   disabled     a commented-out line (shown muted, not hidden).
 import path from "path";
 import { entryKey, timerKey, type Entry, type Hint, type ScriptInfo, type Snapshot, type Source } from "@shared/fleet";

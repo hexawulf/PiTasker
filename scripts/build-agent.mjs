@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Author:      0xWulf (zk@hexawulf.dev)
+// Author:      0xWulf (dev@0xwulf.dev)
 // Description: Build dist/agent.mjs — the PiTasker agent as ONE file: every
 //              import inlined, only node: built-ins left, no native modules
 //              (runs on Node 22 and 24, arm64 and x86_64, with no

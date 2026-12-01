@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Author:      0xWulf (zk@hexawulf.dev)
+# Author:      0xWulf (dev@0xwulf.dev)
 # Description: Build PiTasker into dist-e2e/ and serve it on :5027 for the
 #              Playwright suite. Never touches prod: not dist/ (pm2 serves
 #              that on :5007), not the pitasker database (a scratch
