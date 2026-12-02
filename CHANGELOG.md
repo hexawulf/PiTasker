@@ -3,7 +3,7 @@
 All notable changes to PiTasker. Versions follow semver per phase
 (docs/plans/2.0.md): 2.0.0 = P1 + P2.
 
-## [Unreleased]
+## [4.0.2] — 2026-12-02
 
 ### Added
 - **Tasks tab: a Jobs view** (the new default) that explains the crontab. It is display only: the generated file, the diff and the byte-exact round trip are the same as in *All lines*.
@@ -19,6 +19,14 @@ All notable changes to PiTasker. Versions follow semver per phase
 - **Read-only command guard (Invariant R)**: only listed flags may come before a `systemctl` or `git` subcommand. An unlisted flag that takes a value (`systemctl --message`/`--root`, `git --namespace`, or any future one) used to hide its value from the subcommand check; such a call is now refused. No caller passed one (every argv is fixed in code).
 - **Lint**: a `~/` script path resolves in the crontab owner's home, so the script checks no longer skip a path that exists in several homes. A bare `PASSWORD=`/`TOKEN=` is flagged as a secret, and a name like `MONKEY=1` no longer is. The redactor is unchanged.
 - Screenshot mode works from a clone path that contains a space.
+- `normalizeCommand` (the fleet's "same job" hint) reads any `/home/<user>/` as `~/` when the host's home is unknown; it used to know only one user name.
+
+### Changed
+- **Real identifiers removed from the public repo** (#63): host names, LAN and tunnel IPs, home paths and the author's address in comments, docs, tests and fixtures are now neutral values (documentation IP ranges).
+- `ecosystem.config.cjs` starts PiTasker in the directory the file is in, not a hard-coded path.
+
+### Upgrade notes
+- **`PITASKER_BIN_MASTER` has no default any more** (it was a real host id). Set it in the hub's `.env` to keep the "bin replica differs" hint; unset means no hint.
 
 ## [4.0.1] — 2026-12-02
 
