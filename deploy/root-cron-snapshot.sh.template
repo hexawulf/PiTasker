@@ -1,5 +1,5 @@
 #!/bin/sh
-# Author:      0xWulf (zk@hexawulf.dev)
+# Author:      0xWulf (dev@0xwulf.dev)
 # Description: Copy root's crontab to @VAR_DIR@/root-crontab (0640 root:@GROUP@)
 #              for PiTasker's read-only fleet view: the agent runs as @USER@
 #              without sudo and reads this file instead. Atomic (rename);

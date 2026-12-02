@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Author:      0xWulf (zk@hexawulf.dev)
+# Author:      0xWulf (dev@0xwulf.dev)
 # Description: Install / update / roll back / remove the read-only PiTasker
 #              agent (docs/plans/2.1-fleet-view.md) on a fleet host, as the
 #              user it runs as (zk). The agent is ONE file (dist/agent.mjs,
-#              built on piapps and copied here); no git clone, no npm.
+#              built on the hub and copied here); no git clone, no npm.
 #                ~/pitasker-agent/{agent.mjs,agent.mjs.prev,.build-commit,.env}
 #                /etc/systemd/system/pitasker-agent.service   (systemd-analyze verified)
 #                /usr/local/lib/pitasker/root-cron-snapshot   (root-owned) + its
@@ -13,14 +13,14 @@
 #              --uninstall removes exactly that. --dry-run prints every action
 #              and changes nothing. Never adds a sudoers rule.
 # Modified:    2026-10-01
-# Usage:       scripts/install-agent.sh --dry-run --bind 192.168.50.120 --bundle ~/agent.mjs
-#              scripts/install-agent.sh --bind 192.168.50.120 --ufw-allow-from 192.168.50.102 --bundle ~/agent.mjs
-#              scripts/install-agent.sh --bind 10.77.0.4 --ufw-allow-from 10.77.0.1 --ufw-interface wg-pideck \
+# Usage:       scripts/install-agent.sh --dry-run --bind 192.0.2.20 --bundle ~/agent.mjs
+#              scripts/install-agent.sh --bind 192.0.2.20 --ufw-allow-from 192.0.2.2 --bundle ~/agent.mjs
+#              scripts/install-agent.sh --bind 198.51.100.4 --ufw-allow-from 198.51.100.1 --ufw-interface wg-pideck \
 #                                       --after wg-quick@wg-pideck.service --memory-max 128M --bundle ~/agent.mjs
 #              scripts/install-agent.sh --update --bundle ~/agent.mjs    # swap the bundle, keep .env
 #              scripts/install-agent.sh --rollback                       # back to agent.mjs.prev
 #              scripts/install-agent.sh --uninstall
-#              scripts/install-agent.sh --root-snapshot-only             # the hub (piapps): only the root snapshot units
+#              scripts/install-agent.sh --root-snapshot-only             # the hub: only the root snapshot units
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -56,7 +56,7 @@ PiTasker agent installer — scripts/install-agent.sh [options]
   --bind IP                address the agent listens on (required): the LAN or
                            tunnel address; never 0.0.0.0
   --port N                 agent port (default 5017)
-  --bundle PATH            the agent.mjs built on piapps (npm run build:agent → dist/agent.mjs)
+  --bundle PATH            the agent.mjs built on the hub (npm run build:agent → dist/agent.mjs)
   --ufw-allow-from IP      add: ufw allow [in on IF] from IP to any port N proto tcp
   --ufw-interface IF       with --ufw-allow-from: only on this interface (e.g. wg-pideck)
   --after UNIT             start after (and pull in) UNIT, e.g. wg-quick@wg-pideck.service
@@ -64,7 +64,7 @@ PiTasker agent installer — scripts/install-agent.sh [options]
   --update                 swap in --bundle (old one kept as agent.mjs.prev), keep .env, restart
   --rollback               go back to agent.mjs.prev, restart
   --uninstall              remove exactly what the installer recorded
-  --root-snapshot-only     only the root-crontab snapshot units (the hub, piapps)
+  --root-snapshot-only     only the root-crontab snapshot units (on the hub)
   --skip-health            don't call the agent after starting it
   -h, --help               this help
 EOF
@@ -95,7 +95,7 @@ done
 is_ip() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || [[ "$1" =~ ^[0-9a-fA-F:]+$ && "$1" == *:* ]]; }
 if [ "$MODE" = install ]; then
   [ -n "$BIND" ] || { echo "--bind IP is required (the LAN or tunnel address)" >&2; exit 64; }
-  [ -n "$BUNDLE" ] || { echo "--bundle PATH is required (dist/agent.mjs from piapps)" >&2; exit 64; }
+  [ -n "$BUNDLE" ] || { echo "--bundle PATH is required (dist/agent.mjs from the hub)" >&2; exit 64; }
 fi
 [ "$MODE" = update ] && { [ -n "$BUNDLE" ] || { echo "--update needs --bundle PATH" >&2; exit 64; }; }
 if [ -n "$BIND" ]; then
@@ -341,7 +341,7 @@ summary() {
   info "Log:     $LOG"
   if [ -n "$TOKEN" ]; then
     {
-      printf '\n  %sOn the hub (piapps), add to ~/projects/PiTasker/.env:%s\n' "$B" "$RST"
+      printf '\n  %sOn the hub, add to ~/projects/PiTasker/.env:%s\n' "$B" "$RST"
       printf '    PITASKER_HOSTS=…,<id>=http://%s:%s\n    PITASKER_HOST_TOKEN_<ID>=<the token in %s>\n' "$BIND" "$PORT" "$TOKEN_FILE"
       printf '  then: shred -u %s\n' "$TOKEN_FILE"
     } >&3

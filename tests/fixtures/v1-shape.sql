@@ -34,7 +34,7 @@ INSERT INTO users (username, password) VALUES ('admin', '$2b$10$abcdefghijklmnop
 INSERT INTO session (sid, sess, expire) VALUES ('s1', '{"cookie":{}}', now() + interval '1 day');
 -- The stuck rows from the recon: status=running since April, one last_run in the future.
 INSERT INTO tasks (id, name, cron_schedule, command, status, last_run, crontab_id, synced_to_crontab, source, is_system_managed) VALUES
-  (46, 'poll', '*/5 * * * *', '/home/zk/bin/linuxsvr-status-poll', 'running', '2026-04-02 10:00:00', 'id-46', true, 'crontab', true),
-  (57, 'future', '4 7 * * *', '/home/zk/bin/x', 'running', '2026-10-31 07:04:00', 'id-57', true, 'crontab', true),
+  (46, 'poll', '*/5 * * * *', '/home/user/bin/status-poll', 'running', '2026-04-02 10:00:00', 'id-46', true, 'crontab', true),
+  (57, 'future', '4 7 * * *', '/home/user/bin/x', 'running', '2026-10-31 07:04:00', 'id-57', true, 'crontab', true),
   (60, 'internal', '0 * * * *', 'echo hi', 'success', '2026-09-29 10:00:00', NULL, false, 'pitasker', false);
 SELECT setval('tasks_id_seq', 60);

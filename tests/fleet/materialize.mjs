@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Author:      0xWulf (zk@hexawulf.dev)
+// Author:      0xWulf (dev@0xwulf.dev)
 // Description: Turn a fleet fixture host (tests/fixtures/fleet/<name>) into a
 //              scratch host for tests: the fixture files with @HOME@ replaced
 //              by a scratch home, and a scratch git repo as that home's bin/
-//              (the bin.git replica). Never touches /etc, /home/zk or a real
+//              (the bin.git replica). Never touches /etc, /home/user or a real
 //              crontab. Used by the unit tests (import) and scripts/e2e-server.sh (CLI).
 //                <out>/fleet/   FAKE_FLEET_DIR (timers, show, journal, timezone …)
 //                <out>/fleet/etc                     PITASKER_ETC_DIR

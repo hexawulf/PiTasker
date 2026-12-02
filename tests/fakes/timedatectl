@@ -1,5 +1,5 @@
 #!/bin/sh
-# Author:      0xWulf (zk@hexawulf.dev)
+# Author:      0xWulf (dev@0xwulf.dev)
 # Description: A fake `timedatectl` for tests: `show -p Timezone --value`
 #              prints $FAKE_FLEET_DIR/timezone (missing → exit 1, like a host
 #              without systemd-timedated).

@@ -10,7 +10,7 @@
 //   not-in-bin   a zk/root job (or zk user timer) whose script is under the
 //                home but outside bin/, untracked, dirty or missing.
 //                Package scripts (/usr/…, /sbin/…) never get it.
-//   bin-differs  the host's bin HEAD differs from the master's (piapps2).
+//   bin-differs  the host's bin HEAD differs from PITASKER_BIN_MASTER's.
 //   disabled     a commented-out line (shown muted, not hidden).
 import path from "path";
 import { entryKey, timerKey, type Entry, type Hint, type ScriptInfo, type Snapshot, type Source } from "@shared/fleet";
@@ -24,7 +24,8 @@ export function normalizeCommand(command: string, home: string | null): string {
   let c = ` ${command} `;
   if (home) c = c.split(home + "/").join("~/");
   c = c
-    .replace(/(^|\s)(\$HOME|\$\{HOME\}|\/home\/zk)\//g, "$1~/")
+    // home unknown: any /home/<user>/ (one directory deep) reads as ~/
+    .replace(/(^|\s)(\$HOME|\$\{HOME\}|\/home\/[^/\s]+)\//g, "$1~/")
     .replace(/\s\d?&?>>?\s*\S+/g, " ") // > f, >> f, 2> f, &> f, 2>&1
     .replace(/\s+/g, " ")
     .trim();

@@ -6,9 +6,9 @@
 //   MAILTO=""                    env
 //   # PITASKER_ID:<uuid>         marker  ┐ PiTasker's own markers, attached to
 //   # PITASKER_COMMENT:<name>    marker  ┘ the job line directly below them
-//   */5 * * * * /home/zk/bin/x   job     (id = marker id, else derived from the command)
-//   # DISABLED 2026-05-01: 0 3 * * * /home/zk/bin/y    disabled (a job, commented out)
-//   @reboot /home/zk/bin/z       job
+//   */5 * * * * /home/user/bin/x   job     (id = marker id, else derived from the command)
+//   # DISABLED 2026-05-01: 0 3 * * * /home/user/bin/y    disabled (a job, commented out)
+//   @reboot /home/user/bin/z       job
 //   (blank)                      blank
 //
 // Only jobs are imported as tasks. Disabled lines are shown, never re-enabled

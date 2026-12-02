@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Author:      0xWulf (zk@hexawulf.dev)
+# Author:      0xWulf (dev@0xwulf.dev)
 # Description: Tests for scripts/install-agent.sh and the root-crontab
 #              snapshot script, without root and without touching the real
 #              system (PiDeck's installer-test style). Each case gets a
@@ -77,7 +77,7 @@ echo "ufw \$*" >> "$S/calls"
 EOF
   stub ip <<'EOF'
 #!/usr/bin/env bash
-printf '1: lo    inet 127.0.0.1/8 scope host lo\n2: eth0    inet 192.168.50.120/24 brd 192.168.50.255 scope global eth0\n3: wg-pideck    inet 10.77.0.4/24 scope global wg-pideck\n'
+printf '1: lo    inet 127.0.0.1/8 scope host lo\n2: eth0    inet 192.0.2.20/24 brd 192.0.2.255 scope global eth0\n3: wg-pideck    inet 198.51.100.4/24 scope global wg-pideck\n'
 EOF
   # curl: the agent's /api/agent/health; 200 when the bearer token (from
   # -H @file) hashes to the .env's PITASKER_AGENT_TOKEN_SHA256, else 401.
@@ -99,7 +99,7 @@ want="\$(sed -n 's/^PITASKER_AGENT_TOKEN_SHA256=//p' "$W/home/pitasker-agent/.en
 got=""
 [ -n "\$hfile" ] && got="\$(sed -n 's/^Authorization: Bearer //p' "\$hfile" | tr -d '\n' | sha256sum | cut -d' ' -f1)"
 if [ -n "\$got" ] && [ "\$got" = "\$want" ]; then
-  printf '{"version":"2.1.0","host":"piapps2","tz":"Asia/Taipei","capabilities":{"cron":true,"write":false}}' > "\${out:-/dev/stdout}"; printf 200
+  printf '{"version":"2.1.0","host":"node-b","tz":"Asia/Taipei","capabilities":{"cron":true,"write":false}}' > "\${out:-/dev/stdout}"; printf 200
 else printf '{"message":"Unauthorized"}' > "\${out:-/dev/stdout}"; printf 401; fi
 EOF
   stub chown <<EOF
@@ -132,22 +132,22 @@ UNITF() { echo "$W/root/etc/systemd/system/pitasker-agent.service"; }
 # ── cases ──────────────────────────────────────────────────────────────
 new_sandbox "dry run changes nothing"
 before="$(tree)"
-inst --dry-run --bind 192.168.50.120 --ufw-allow-from 192.168.50.102 --bundle "$W/bundles/agent-v1.mjs"; rc=$?
+inst --dry-run --bind 192.0.2.20 --ufw-allow-from 192.0.2.2 --bundle "$W/bundles/agent-v1.mjs"; rc=$?
 check "exit 0" [ "$rc" = 0 ]
 check "the fake /etc and \$HOME are untouched" [ "$before" = "$(tree)" ]
 check "no mutating call ran" bash -c "! grep -E '^(sudo|systemctl|ufw|chown)' '$W/state/calls'"
 check "prints the unit it would install" has "$W/state/out" "would install 644 root:root $W/root/etc/systemd/system/pitasker-agent.service"
-check "prints the ufw rule" has "$W/state/out" "ufw allow from 192.168.50.102 to any port 5017 proto tcp"
+check "prints the ufw rule" has "$W/state/out" "ufw allow from 192.0.2.2 to any port 5017 proto tcp"
 check "the unit is verified even in a dry run" has "$W/state/calls" "systemd-analyze verify"
 cleanup
 
 new_sandbox "install (LAN host)"
-inst --bind 192.168.50.120 --ufw-allow-from 192.168.50.102 --bundle "$W/bundles/agent-v1.mjs"; rc=$?
+inst --bind 192.0.2.20 --ufw-allow-from 192.0.2.2 --bundle "$W/bundles/agent-v1.mjs"; rc=$?
 check "exit 0" [ "$rc" = 0 ] || cat "$W/state/out"
 A="$W/home/pitasker-agent"
 check "agent.mjs installed" cmp -s "$A/agent.mjs" "$W/bundles/agent-v1.mjs"
 check ".env is 0600" [ "$(stat -c %a "$A/.env")" = 600 ]
-check ".env: mode, bind, port" bash -c "grep -qx PITASKER_MODE=agent '$A/.env' && grep -qx PITASKER_AGENT_BIND=192.168.50.120 '$A/.env' && grep -qx PITASKER_AGENT_PORT=5017 '$A/.env'"
+check ".env: mode, bind, port" bash -c "grep -qx PITASKER_MODE=agent '$A/.env' && grep -qx PITASKER_AGENT_BIND=192.0.2.20 '$A/.env' && grep -qx PITASKER_AGENT_PORT=5017 '$A/.env'"
 TOK="$W/home/.config/pitasker/agent-token"
 check "token file 0600" [ "$(stat -c %a "$TOK")" = 600 ]
 check "token is 64 hex" grep -qxE '[0-9a-f]{64}' "$TOK"
@@ -166,16 +166,16 @@ check "snapshot script installed 0755" [ "$(stat -c %a "$W/root/usr/local/lib/pi
 check "snapshot .service/.path/.timer installed" bash -c "for s in service path timer; do [ -f '$W/root/etc/systemd/system/pitasker-root-cron-snapshot.'\$s ] || exit 1; done"
 check "snapshot units enabled, first snapshot taken" bash -c "grep -q 'systemctl enable --now pitasker-root-cron-snapshot.path pitasker-root-cron-snapshot.timer' '$W/state/calls' && grep -q 'systemctl start pitasker-root-cron-snapshot.service' '$W/state/calls'"
 check "agent enabled" has "$W/state/calls" "systemctl enable --now pitasker-agent"
-check "ufw rule exactly as asked" has "$W/state/calls" "ufw allow from 192.168.50.102 to any port 5017 proto tcp comment pitasker-agent"
+check "ufw rule exactly as asked" has "$W/state/calls" "ufw allow from 192.0.2.2 to any port 5017 proto tcp comment pitasker-agent"
 check "no sudoers file, no sudo -u" bash -c "! find '$W/root/etc' -name 'sudoers*' | grep -q . && ! grep -q 'sudo -u' '$W/state/calls'"
 check "health: 200 with the token, 401 without" bash -c "grep -q 'agent answers with the token' '$W/state/out' && grep -q 'refuses requests without it' '$W/state/out'"
-check "marker records what was done" bash -c "grep -qx 'UNIT=pitasker-agent.service' '$W/home/.config/pitasker/install-agent' && grep -q '^UFW=allow from 192.168.50.102' '$W/home/.config/pitasker/install-agent'"
+check "marker records what was done" bash -c "grep -qx 'UNIT=pitasker-agent.service' '$W/home/.config/pitasker/install-agent' && grep -q '^UFW=allow from 192.0.2.2' '$W/home/.config/pitasker/install-agent'"
 check ".build-commit written" [ -s "$A/.build-commit" ]
 hash1="$(sed -n 's/^PITASKER_AGENT_TOKEN_SHA256=//p' "$A/.env")"
 
 printf '  (re-run)\n'
 : > "$W/state/calls"
-inst --bind 192.168.50.120 --ufw-allow-from 192.168.50.102 --bundle "$W/bundles/agent-v1.mjs"; rc=$?
+inst --bind 192.0.2.20 --ufw-allow-from 192.0.2.2 --bundle "$W/bundles/agent-v1.mjs"; rc=$?
 check "re-run: exit 0" [ "$rc" = 0 ]
 check "re-run: token unchanged" [ "$(sed -n 's/^PITASKER_AGENT_TOKEN_SHA256=//p' "$A/.env")" = "$hash1" ]
 check "re-run: no .prev for the same bundle" [ ! -e "$A/agent.mjs.prev" ]
@@ -202,38 +202,38 @@ check "uninstall: exit 0" [ "$rc" = 0 ] || cat "$W/state/out"
 check "uninstall: unit and snapshot units gone" bash -c "! ls '$W/root/etc/systemd/system/' | grep -q pitasker"
 check "uninstall: unrelated unit kept" [ -f "$W/root/etc/systemd/system/other.service" ]
 check "uninstall: snapshot script gone" [ ! -e "$W/root/usr/local/lib/pitasker/root-cron-snapshot" ]
-check "uninstall: the same ufw rule deleted" has "$W/state/calls" "ufw delete allow from 192.168.50.102 to any port 5017 proto tcp"
+check "uninstall: the same ufw rule deleted" has "$W/state/calls" "ufw delete allow from 192.0.2.2 to any port 5017 proto tcp"
 check "uninstall: agent dir, token file and marker gone" bash -c "[ ! -e '$A' ] && [ ! -e '$TOK' ] && [ ! -e '$W/home/.config/pitasker/install-agent' ]"
 check "uninstall: units disabled" bash -c "grep -q 'systemctl disable --now pitasker-agent' '$W/state/calls' && grep -q 'systemctl disable --now pitasker-root-cron-snapshot.path pitasker-root-cron-snapshot.timer' '$W/state/calls'"
 cleanup
 
 new_sandbox "install (VPS over the tunnel): --after, --ufw-interface, --memory-max"
-inst --bind 10.77.0.4 --ufw-allow-from 10.77.0.1 --ufw-interface wg-pideck --after wg-quick@wg-pideck.service --memory-max 128M --bundle "$W/bundles/agent-v1.mjs"; rc=$?
+inst --bind 198.51.100.4 --ufw-allow-from 198.51.100.1 --ufw-interface wg-pideck --after wg-quick@wg-pideck.service --memory-max 128M --bundle "$W/bundles/agent-v1.mjs"; rc=$?
 check "exit 0" [ "$rc" = 0 ] || cat "$W/state/out"
 U="$(UNITF)"
 check "After= and Wants= the tunnel" bash -c "grep -qx 'After=wg-quick@wg-pideck.service' '$U' && grep -qx 'Wants=wg-quick@wg-pideck.service' '$U'"
 check "MemoryMax=128M" grep -qx 'MemoryMax=128M' "$U"
-check "ufw only on wg-pideck" has "$W/state/calls" "ufw allow in on wg-pideck from 10.77.0.1 to any port 5017 proto tcp comment pitasker-agent"
+check "ufw only on wg-pideck" has "$W/state/calls" "ufw allow in on wg-pideck from 198.51.100.1 to any port 5017 proto tcp comment pitasker-agent"
 cp "$U" "$W/state/rendered.service"
 cleanup
 
 new_sandbox "refusals"
 inst --bind 0.0.0.0 --bundle "$W/bundles/agent-v1.mjs"; check "0.0.0.0 → exit 64" [ $? = 64 ]
-inst --bind 192.168.50.99 --bundle "$W/bundles/agent-v1.mjs"; rc=$?
+inst --bind 192.0.2.99 --bundle "$W/bundles/agent-v1.mjs"; rc=$?
 check "an address not on this host → exit 1" [ "$rc" = 1 ]
 check "…with a reason" has "$W/state/out" "is not an address of this host"
-inst --bind 192.168.50.120; check "no --bundle → exit 64" [ $? = 64 ]
-inst --bind 192.168.50.120 --bundle "$W/nope.mjs"; check "missing bundle → exit 1" [ $? = 1 ]
+inst --bind 192.0.2.20; check "no --bundle → exit 64" [ $? = 64 ]
+inst --bind 192.0.2.20 --bundle "$W/nope.mjs"; check "missing bundle → exit 1" [ $? = 1 ]
 printf 'console.log(1)\n' > "$W/bundles/random.mjs"
-inst --bind 192.168.50.120 --bundle "$W/bundles/random.mjs"; check "not an agent bundle → exit 1" [ $? = 1 ]
-inst --bind 192.168.50.120 --after 'x; rm -rf /' --bundle "$W/bundles/agent-v1.mjs"; check "bad --after → exit 64" [ $? = 64 ]
-inst --bind 192.168.50.120 --memory-max 32M --bundle "$W/bundles/agent-v1.mjs"; check "--memory-max below 64M → exit 64" [ $? = 64 ]
-FAKE_UID=0 inst --bind 192.168.50.120 --bundle "$W/bundles/agent-v1.mjs"; check "as root → exit 1" [ $? = 1 ]
+inst --bind 192.0.2.20 --bundle "$W/bundles/random.mjs"; check "not an agent bundle → exit 1" [ $? = 1 ]
+inst --bind 192.0.2.20 --after 'x; rm -rf /' --bundle "$W/bundles/agent-v1.mjs"; check "bad --after → exit 64" [ $? = 64 ]
+inst --bind 192.0.2.20 --memory-max 32M --bundle "$W/bundles/agent-v1.mjs"; check "--memory-max below 64M → exit 64" [ $? = 64 ]
+FAKE_UID=0 inst --bind 192.0.2.20 --bundle "$W/bundles/agent-v1.mjs"; check "as root → exit 1" [ $? = 1 ]
 inst --uninstall; check "uninstall with nothing recorded → exit 1" [ $? = 1 ]
 inst --rollback; check "rollback with nothing installed → exit 1" [ $? = 1 ]
 check "nothing was installed by any refusal" bash -c "! ls '$W/root/etc/systemd/system/' | grep -q pitasker && [ ! -e '$W/home/pitasker-agent' ]"
 printf 'PrivateDevices=yes\n' >> "$W/src/deploy/systemd/pitasker-agent.service.template"
-inst --bind 192.168.50.120 --bundle "$W/bundles/agent-v1.mjs"; rc=$?
+inst --bind 192.0.2.20 --bundle "$W/bundles/agent-v1.mjs"; rc=$?
 check "a template option that implies NoNewPrivileges is refused" bash -c "[ $rc = 1 ] && grep -q 'breaks setgid crontab' '$W/state/out'"
 cleanup
 

@@ -251,17 +251,17 @@ describe("fleetPaths defaults", () => {
 });
 
 describe("guards: tests never reach the real system", () => {
-  it("refuses the real /etc, /home/zk/bin and /var/lib/pitasker", () => {
+  it("refuses the real /etc, /home/user/bin and /var/lib/pitasker", () => {
     expect(() => fleetPaths({ ...process.env, PITASKER_ETC_DIR: "/etc" })).toThrow(/refusing/);
-    expect(() => fleetPaths({ ...process.env, PITASKER_BIN_DIR: "/home/zk/bin" })).toThrow(/refusing/);
+    expect(() => fleetPaths({ ...process.env, PITASKER_BIN_DIR: "/home/user/bin" })).toThrow(/refusing/);
     expect(() => fleetPaths({ ...process.env, PITASKER_ROOT_CRON_SNAPSHOT: "/var/lib/pitasker/root-crontab" })).toThrow(/refusing/);
-    expect(() => fleetPaths({ ...process.env, PITASKER_BIN_DIR: "/home/zk/bin/sub" })).toThrow(/refusing/);
-    expect(() => fleetPaths({ ...process.env, PITASKER_BIN_DIR: "/home/zk/bin/../bin" })).toThrow(/refusing/);
+    expect(() => fleetPaths({ ...process.env, PITASKER_BIN_DIR: "/home/user/bin/sub" })).toThrow(/refusing/);
+    expect(() => fleetPaths({ ...process.env, PITASKER_BIN_DIR: "/home/user/bin/../bin" })).toThrow(/refusing/);
   });
 
-  it("allows fixtures in a checkout under /home/zk (the E2E on the hub)", () => {
+  it("allows fixtures in a checkout under /home/user (the E2E on the hub)", () => {
     host("alpha");
-    for (const dir of ["/home/zk/projects/PiTasker/.e2e/fleet/beta/home/bin", "/home/zk/binx", "/var/lib/pitasker-fixture/root-crontab"]) {
+    for (const dir of ["/home/user/projects/PiTasker/.e2e/fleet/beta/home/bin", "/home/user/binx", "/var/lib/pitasker-fixture/root-crontab"]) {
       const key = dir.startsWith("/var") ? "PITASKER_ROOT_CRON_SNAPSHOT" : "PITASKER_BIN_DIR";
       expect(() => fleetPaths({ ...process.env, [key]: dir })).not.toThrow();
     }
@@ -320,14 +320,14 @@ describe("parsers", () => {
   });
 
   it.each([
-    ["/home/zk/bin/x --y", "/home/zk", "/home/zk/bin/x"],
-    ["cd /tmp && ~/bin/x", "/home/zk", "/home/zk/bin/x"],
-    ["cd /tmp; bash $HOME/bin/job.sh", "/home/zk", "/home/zk/bin/job.sh"],
-    ["FOO=1 nice -n 10 python3 /opt/tool/run.py", "/home/zk", "/opt/tool/run.py"],
-    ["flock -n /tmp/l /home/zk/bin/x", "/home/zk", "/home/zk/bin/x"],
-    ["timeout 60 ${HOME}/bin/y", "/home/zk", "/home/zk/bin/y"],
-    ["run-parts --report /etc/cron.hourly", "/home/zk", null],
-    ["test -x /usr/sbin/anacron || x", "/home/zk", null],
+    ["/home/user/bin/x --y", "/home/user", "/home/user/bin/x"],
+    ["cd /tmp && ~/bin/x", "/home/user", "/home/user/bin/x"],
+    ["cd /tmp; bash $HOME/bin/job.sh", "/home/user", "/home/user/bin/job.sh"],
+    ["FOO=1 nice -n 10 python3 /opt/tool/run.py", "/home/user", "/opt/tool/run.py"],
+    ["flock -n /tmp/l /home/user/bin/x", "/home/user", "/home/user/bin/x"],
+    ["timeout 60 ${HOME}/bin/y", "/home/user", "/home/user/bin/y"],
+    ["run-parts --report /etc/cron.hourly", "/home/user", null],
+    ["test -x /usr/sbin/anacron || x", "/home/user", null],
     ["~/bin/x", null, null],
   ])("scriptPath(%s)", (cmd, home, want) => expect(scriptPath(cmd, home)).toBe(want));
 });

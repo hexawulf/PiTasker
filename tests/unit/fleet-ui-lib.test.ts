@@ -16,7 +16,7 @@ const data: FleetResponse = {
       snapshot: {
         host: "a", tz: "Asia/Taipei", generatedAt: "x", agentVersion: "2.1.0", bin: null, errors: [],
         sources: [
-          { kind: "crontab", owner: "zk", hash: "h", entries: [{ id: "e1", line: "*/5 * * * * /x", schedule: "*/5 * * * *", command: "/home/zk/bin/poll", disabled: false, nextRuns: ["2026-10-01T02:05:00.000Z"] }] },
+          { kind: "crontab", owner: "zk", hash: "h", entries: [{ id: "e1", line: "*/5 * * * * /x", schedule: "*/5 * * * *", command: "/home/user/bin/poll", disabled: false, nextRuns: ["2026-10-01T02:05:00.000Z"] }] },
           { kind: "run-parts", dir: "cron.daily", scripts: ["logrotate"] },
         ],
       },
@@ -28,7 +28,7 @@ const data: FleetResponse = {
         sources: [
           { kind: "crontab", owner: "zk", hash: "h", entries: [
             { id: "e2", line: "", schedule: "@reboot", command: "~/bin/poll", disabled: false, nextRuns: [] },
-            { id: "e3", line: "", schedule: "0 1 * * *", command: "/home/zk/bin/old", disabled: true, nextRuns: [] },
+            { id: "e3", line: "", schedule: "0 1 * * *", command: "/home/user/bin/old", disabled: true, nextRuns: [] },
           ] },
           { kind: "timer", scope: "system", unit: "logrotate.timer", activates: "logrotate.service", calendar: ["OnCalendar=*-*-* 00:00:00"], next: "2026-10-01T22:00:00.000Z", last: null, result: "exit-code", exitStatus: 1, user: "root", command: "/usr/sbin/logrotate" },
         ],
@@ -60,7 +60,7 @@ describe("fleet page model", () => {
     expect(applyFilters(rows, { ...f, source: "timer" }, bin)).toHaveLength(1);
     expect(applyFilters(rows, { ...f, hint: "same-job" }, bin).map((r) => r.key)).toEqual(["local:e1", "b:e2"]);
     expect(applyFilters(rows, { ...f, hint: "bin-differs" }, bin)).toHaveLength(3);
-    expect(applyFilters(rows, { ...f, hint: "disabled" }, bin).map((r) => r.command)).toEqual(["/home/zk/bin/old"]);
+    expect(applyFilters(rows, { ...f, hint: "disabled" }, bin).map((r) => r.command)).toEqual(["/home/user/bin/old"]);
     expect(applyFilters(rows, { ...f, q: "LOGROTATE" }, bin)).toHaveLength(2);
     expect(applyFilters(rows, { ...f, q: "*/5" }, bin)).toHaveLength(1);
   });

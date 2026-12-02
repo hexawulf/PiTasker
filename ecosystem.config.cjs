@@ -6,7 +6,7 @@ module.exports = {
     {
       name: "pitasker",
       script: "dist/index.js",
-      cwd: "/home/zk/projects/PiTasker",
+      cwd: __dirname, // the checkout this file is in
       interpreter: "node",
       exec_mode: "fork",
       watch: false,

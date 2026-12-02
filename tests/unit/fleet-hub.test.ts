@@ -12,13 +12,13 @@ const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
   tz: "Europe/Berlin",
   generatedAt: new Date(NOW).toISOString(),
   agentVersion: "2.1.0",
-  bin: { head: "a".repeat(40), dirty: false, path: "/home/zk/bin" },
-  sources: [{ kind: "crontab", owner: "zk", hash: "h", entries: [{ id: "e1", line: "* * * * * /home/zk/bin/x", schedule: "* * * * *", command: "/home/zk/bin/x", disabled: false, nextRuns: [] }] }],
+  bin: { head: "a".repeat(40), dirty: false, path: "/home/user/bin" },
+  sources: [{ kind: "crontab", owner: "zk", hash: "h", entries: [{ id: "e1", line: "* * * * * /home/user/bin/x", schedule: "* * * * *", command: "/home/user/bin/x", disabled: false, nextRuns: [] }] }],
   errors: [],
   ...over,
 });
 const NOW = Date.parse("2026-10-01T02:00:00Z");
-const LOCAL = (): Snapshot => ({ ...snap(), host: "hub", tz: "Asia/Taipei", bin: { head: "b".repeat(40), dirty: false, path: "/home/zk/bin" } });
+const LOCAL = (): Snapshot => ({ ...snap(), host: "hub", tz: "Asia/Taipei", bin: { head: "b".repeat(40), dirty: false, path: "/home/user/bin" } });
 const host = (id: string, extra: Partial<FleetHostEntry> = {}): FleetHostEntry => ({ id, label: id, url: `http://${id}.test:5017`, token: TOKEN, production: false, ...extra });
 
 describe("parseFleetHosts", () => {
@@ -26,21 +26,21 @@ describe("parseFleetHosts", () => {
     const warnings: string[] = [];
     const hosts = parseFleetHosts(
       {
-        PITASKER_HOSTS: "piapps2=http://192.168.50.120:5017, hwca-ap02=http://10.77.0.5:5017/, BAD=http://x, local=http://y, nopath=http://z:1/x, cred=http://u:p@h, notoken=http://n",
-        [hostTokenKey("piapps2")]: TOKEN,
-        [hostTokenKey("hwca-ap02")]: TOKEN,
+        PITASKER_HOSTS: "node-b=http://192.0.2.20:5017, node-p=http://198.51.100.5:5017/, BAD=http://x, local=http://y, nopath=http://z:1/x, cred=http://u:p@h, notoken=http://n",
+        [hostTokenKey("node-b")]: TOKEN,
+        [hostTokenKey("node-p")]: TOKEN,
         [hostTokenKey("nopath")]: TOKEN,
         [hostTokenKey("cred")]: TOKEN,
-        PITASKER_HOST_LABELS: "piapps2=piapps2 (LAN),ghost=x",
-        PITASKER_HOST_PRODUCTION: "hwca-ap02",
+        PITASKER_HOST_LABELS: "node-b=node-b (LAN),ghost=x",
+        PITASKER_HOST_PRODUCTION: "node-p",
       },
       (m) => warnings.push(m),
     );
     expect(hosts).toEqual([
-      { id: "piapps2", label: "piapps2 (LAN)", url: "http://192.168.50.120:5017", token: TOKEN, production: false },
-      { id: "hwca-ap02", label: "hwca-ap02", url: "http://10.77.0.5:5017", token: TOKEN, production: true },
+      { id: "node-b", label: "node-b (LAN)", url: "http://192.0.2.20:5017", token: TOKEN, production: false },
+      { id: "node-p", label: "node-p", url: "http://198.51.100.5:5017", token: TOKEN, production: true },
     ]);
-    expect(hostTokenKey("hwca-ap02")).toBe("PITASKER_HOST_TOKEN_HWCA_AP02");
+    expect(hostTokenKey("node-p")).toBe("PITASKER_HOST_TOKEN_NODE_P");
     expect(warnings).toHaveLength(6);
     expect(warnings.join("\n")).not.toContain(TOKEN);
     expect(parseFleetHosts({}, () => {})).toEqual([]);
@@ -68,7 +68,7 @@ describe("fleet hub", () => {
       stateDir: dir,
       hubVersion: "2.1.0",
       binMaster: "local",
-      localLabel: "piapps",
+      localLabel: "hub",
       now: () => t,
       timeoutMs: 200,
       fetchImpl: (async (url: string, init: RequestInit) => {
@@ -79,19 +79,19 @@ describe("fleet hub", () => {
     });
 
   it("online: validated snapshot, saved 0600, fixed path, only the bearer header, no redirects", async () => {
-    const hub = make([host("piapps2", { production: true })], () => json(snap()));
+    const hub = make([host("node-b", { production: true })], () => json(snap()));
     const r = await hub.list();
     expect(r.hosts.map((h) => [h.id, h.status, h.local])).toEqual([
       ["local", "online", true],
-      ["piapps2", "online", false],
+      ["node-b", "online", false],
     ]);
     expect(r.hosts[1]).toMatchObject({ tz: "Europe/Berlin", version: "2.1.0", production: true, asOf: new Date(NOW).toISOString(), binHead: "a".repeat(40) });
-    expect(calls[0].url).toBe("http://piapps2.test:5017/api/agent/cron");
+    expect(calls[0].url).toBe("http://node-b.test:5017/api/agent/cron");
     expect(calls[0].init.headers).toEqual({ authorization: `Bearer ${TOKEN}`, accept: "application/json" });
     expect(calls[0].init.redirect).toBe("error");
-    const f = path.join(dir, "fleet", "piapps2.json");
+    const f = path.join(dir, "fleet", "node-b.json");
     expect(fs.statSync(f).mode & 0o777).toBe(0o600);
-    expect(r.hints.filter((h) => h.kind === "bin-differs").map((h) => h.targets)).toEqual([["piapps2"]]);
+    expect(r.hints.filter((h) => h.kind === "bin-differs").map((h) => h.targets)).toEqual([["node-b"]]);
   });
 
   it("auth-error on 401/403/429, offline on no answer; never the agent's text", async () => {
