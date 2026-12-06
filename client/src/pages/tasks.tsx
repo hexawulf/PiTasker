@@ -208,14 +208,22 @@ export default function TasksPage() {
   useEffect(() => () => flushSave(), [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const discardDraft = async () => {
-    // an edit still waiting for its autosave must not re-create what we discard
-    if (!blank) dropPendingSave();
     if (!blank) {
-      // the explicit "Discard draft" button: the saved draft goes away
+      // an edit still waiting for its autosave must not re-create what we
+      // discard; it is queued again if the discard fails
+      const waiting = pending.current;
+      dropPendingSave();
+      // the explicit "Discard draft" button: the saved draft goes away. Only
+      // a 404 means it is already gone; any other failure leaves it on the
+      // hub, so the page must not pretend (it would come back on reload)
       try {
         await api("DELETE", `/api/drafts/${hostId}/${owner}`);
-      } catch {
-        /* already gone */
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 404)) {
+          if (waiting) saveDraft.mutate(waiting);
+          toast({ title: "Could not discard the draft", description: "The hub still holds it and nothing changed. Try again." });
+          return;
+        }
       }
       qc.setQueryData(["/api/drafts", hostId, owner], null);
     } else {

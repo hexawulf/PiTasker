@@ -9,6 +9,7 @@ All notable changes to PiTasker. Versions follow semver per phase
 - **Tasks: the stale-draft warning was a dead end.** "The crontab changed on the node after this draft was loaded" asked you to reload the rows from the live file, but there was no button for it, and a page reload brought the same stale draft back from the hub. Its install snippet refuses on the node, so the only way out was *Discard draft*. The warning now has two buttons:
   - **Load the live file**: asks first (the draft's edits are lost), then drops the draft and loads the node's current rows.
   - **Keep my edits**: keeps the rows and moves the draft onto the node's current file, so the snippet checks against the right hash. The diff then shows everything installing would change, including undoing the change made on the node.
+- **Tasks: a failed *Discard draft* no longer looks like it worked.** Any error from the hub was treated as "already gone": the page showed the live rows, but the draft stayed on the hub and came back on reload. Now only a 404 counts as gone; any other failure says so, and the draft and its edits stay as they were.
 
 ## [4.0.2] — 2026-12-02
 

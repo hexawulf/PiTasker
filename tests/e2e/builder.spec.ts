@@ -439,3 +439,18 @@ test("stale banner and its dialog: axe clean (light + dark), no scroll at 390 px
     }
   }
 });
+
+test("stale banner: a failed discard on the hub is reported, the draft stays", async ({ page }) => {
+  await makeStaleDraft(page, "30");
+  // the hub answers the DELETE with a 500 (only 404 means "already gone")
+  await page.route("**/api/drafts/**", (route) => (route.request().method() === "DELETE" ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"boom"}' }) : route.continue()));
+  await page.getByTestId("draft-stale-load").click();
+  await page.getByTestId("confirm-dialog").getByRole("button", { name: "Load the live file" }).click();
+  await expect(toastText(page, "Could not discard the draft")).toBeVisible();
+  // nothing pretended to succeed: the draft, its edit and the banner are still there
+  await expect(page.getByTestId("draft-stale")).toBeVisible();
+  await expect(page.locator('[data-testid="job-row"]', { hasText: "30 7 * * *" })).toHaveCount(1);
+  await page.unroute("**/api/drafts/**");
+  await page.reload();
+  await expect(page.getByTestId("draft-stale")).toBeVisible();
+});
