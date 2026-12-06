@@ -46,6 +46,7 @@ import { NodeSelector, useFleet } from "@/components/node-selector";
 import { DiffDiagram } from "@/components/diff-dialog";
 import { WhenBuilder } from "@/components/when-builder";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { useHostTimeZone } from "@/hooks/use-meta";
 import { useToast } from "@/hooks/use-toast";
@@ -227,6 +228,31 @@ export default function TasksPage() {
     }
     setBlank(false);
     resetDoc();
+  };
+
+  // ─── stale draft: the node's crontab moved after the draft was started ────
+  // The snippet of a stale draft refuses on the node (its base hash is the
+  // old file), so the banner offers the two ways out:
+  //   Load the live file → the draft is discarded (asks first: edits are lost)
+  //   Keep my edits      → same rows, base = the live hash; the autosave
+  //                        stores it (the banner goes once the hub has it),
+  //                        and the diff shows what installing would change,
+  //                        including undoing the out-of-band edit.
+  // (A draft equal to the new file never shows the banner: the install check
+  // below closes it.)
+  const [confirmLoadLive, setConfirmLoadLive] = useState(false);
+  const [loadingLive, setLoadingLive] = useState(false);
+  const loadLiveFile = async () => {
+    setLoadingLive(true);
+    try {
+      await discardDraft();
+    } finally {
+      setLoadingLive(false);
+      setConfirmLoadLive(false);
+    }
+  };
+  const keepEditsOnLive = () => {
+    if (source?.hash) setState({ key, doc, baseHash: source.hash });
   };
 
   // ─── verify loop (B3): waiting for install / Installed ✓ ──────────────────
@@ -666,10 +692,31 @@ export default function TasksPage() {
         </p>
       )}
       {draft.data && !blank && source?.hash && draft.data.baseHash && draft.data.baseHash !== source.hash && (
-        <p className="mb-4 rounded-lg border border-pi-warning p-2 text-xs text-pi-warning" data-testid="draft-stale">
-          The crontab changed on the node after this draft was loaded. Reload the rows from the live file before you keep editing.
-        </p>
+        <div className="mb-4 space-y-2 rounded-lg border border-pi-warning p-2 text-xs text-pi-warning" data-testid="draft-stale">
+          <p>
+            The crontab on this node changed after this draft was started, so its install snippet would refuse. Load the live file (your edits are lost), or keep your edits on top of the new file and check the diff: installing replaces the whole file, so it also undoes the change made on the node.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => setConfirmLoadLive(true)} disabled={saveDraft.isPending} data-testid="draft-stale-load">
+              Load the live file
+            </Button>
+            <Button variant="outline" size="sm" onClick={keepEditsOnLive} disabled={saveDraft.isPending} data-testid="draft-stale-keep">
+              Keep my edits
+            </Button>
+          </div>
+        </div>
       )}
+      <ConfirmDialog
+        open={confirmLoadLive}
+        onOpenChange={setConfirmLoadLive}
+        title="Load the live file?"
+        description={`The edits in this draft are lost. The rows load from the ${owner} crontab now on ${host?.label ?? hostId}.`}
+        confirmLabel="Load the live file"
+        pendingLabel="Loading…"
+        pending={loadingLive}
+        destructive
+        onConfirm={() => void loadLiveFile()}
+      />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,38%)]">
         {/* ── Rows ── */}

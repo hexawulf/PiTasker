@@ -2,8 +2,10 @@
 // (.e2e/crontab = tests/fixtures/crontab.curated) and the fixture fleet hosts.
 // Nothing writes anything: the only server-side effect is the Builder's own
 // draft (PUT /api/drafts), which never leaves the hub.
+import AxeBuilder from "@axe-core/playwright";
+import crypto from "crypto";
 import fs from "fs";
-import { crontab, CRONTAB, CURATED, expect, test, toastText } from "./helpers";
+import { crontab, CRONTAB, CURATED, expect, expectNoHorizontalScroll, test, toastText } from "./helpers";
 
 const LIVE = crontab();
 
@@ -258,6 +260,79 @@ test("a draft keeps the hash it was loaded from; the stale banner survives autos
   await expect(page.getByTestId("draft-stale")).toBeVisible();
 });
 
+const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
+
+/** A draft (minute 4 → `minute`) whose node crontab then moved (4 → 5) out
+ * of band: the stale banner shows. Returns the new live text. (A draft that
+ * equals the new file never goes stale: the install check closes it.) */
+async function makeStaleDraft(page: import("@playwright/test").Page, minute: string) {
+  await forceFreshSnapshot(page);
+  const job = page.locator('[data-testid="job-row"]', { hasText: "4 7 * * *" }).first();
+  await job.getByLabel("Minute").first().fill(minute);
+  await expect(page.getByTestId("draft-status")).toContainText("Draft saved", { timeout: 10_000 });
+  const live = CURATED.replace("4 7 * * *", "5 7 * * *");
+  fs.writeFileSync(CRONTAB, live);
+  await forceFreshSnapshot(page);
+  await expect(page.getByTestId("draft-stale")).toBeVisible();
+  return live;
+}
+
+async function snippetBase(page: import("@playwright/test").Page) {
+  const toggle = page.getByTestId("install-snippet-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  const text = (await page.getByTestId("install-snippet").textContent()) ?? "";
+  return /base_hash='([^']*)'/.exec(text)?.[1];
+}
+
+test("stale banner: Load the live file asks first, then drops the draft", async ({ page }) => {
+  await makeStaleDraft(page, "30");
+  const banner = page.getByTestId("draft-stale");
+  const dialog = page.getByTestId("confirm-dialog");
+
+  // Cancel changes nothing
+  await banner.getByRole("button", { name: "Load the live file" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("edits in this draft are lost");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(banner).toBeVisible();
+  await expect(page.locator('[data-testid="job-row"]', { hasText: "30 7 * * *" })).toHaveCount(1);
+
+  // Confirm: the live rows, no draft, no banner — also after a reload
+  await banner.getByRole("button", { name: "Load the live file" }).click();
+  await dialog.getByRole("button", { name: "Load the live file" }).click();
+  await expect(page.getByTestId("draft-stale")).toHaveCount(0);
+  await expect(page.getByTestId("discard-draft")).toHaveCount(0);
+  await expect(page.getByTestId("diff-identical")).toBeVisible();
+  await expect(page.locator('[data-testid="job-row"]', { hasText: "5 7 * * *" })).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByTestId("builder")).toBeVisible();
+  await expect(page.getByTestId("draft-stale")).toHaveCount(0);
+  await expect(page.locator('[data-testid="job-row"]', { hasText: "30 7 * * *" })).toHaveCount(0);
+});
+
+test("stale banner: Keep my edits moves the draft onto the live file", async ({ page }) => {
+  const live = await makeStaleDraft(page, "30");
+  // before: the snippet would refuse on the node (it expects the old file)
+  expect(await snippetBase(page)).toBe(sha256(CURATED));
+
+  await page.getByTestId("draft-stale").getByRole("button", { name: "Keep my edits" }).click();
+  await expect(page.getByTestId("draft-stale")).toHaveCount(0);
+  // the edit is kept, and the diff is against the NEW live file — it shows
+  // that this draft replaces the out-of-band change
+  await expect(page.locator('[data-testid="job-row"]', { hasText: "30 7 * * *" })).toHaveCount(1);
+  await expect(page.getByTestId("diff")).toContainText("added: 30 7 * * *");
+  await expect(page.getByTestId("diff")).toContainText("removed: 5 7 * * *");
+  expect(await snippetBase(page)).toBe(sha256(live));
+
+  // saved on the hub with the new base: a reload keeps both
+  await page.reload();
+  await expect(page.getByTestId("builder")).toBeVisible();
+  await expect(page.getByTestId("draft-stale")).toHaveCount(0);
+  await expect(page.locator('[data-testid="job-row"]', { hasText: "30 7 * * *" })).toHaveCount(1);
+  expect(await snippetBase(page)).toBe(sha256(live));
+});
+
 test("clearing a job's name keeps the # name: line until blur; typing then does not garble (B2 r7 #2)", async ({ page }) => {
   diskWatch(page).evaluate((el) => el.setAttribute("data-e2e-card", "dw"));
   const name = () => page.locator('[data-e2e-card="dw"]').getByLabel("Job name");
@@ -332,3 +407,26 @@ async function previewText(page: import("@playwright/test").Page): Promise<strin
 function diskWatch(page: import("@playwright/test").Page) {
   return page.locator('[data-testid="job-row"]:has(input[aria-label="Job name"][value="disk-watch"])');
 }
+
+test("stale banner and its dialog: axe clean (light + dark), no scroll at 390 px", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await makeStaleDraft(page, "30");
+  await expectNoHorizontalScroll(page);
+  await page.getByTestId("draft-stale-load").click();
+  const dialog = page.getByTestId("confirm-dialog");
+  await expect(dialog).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((t) => document.documentElement.classList.toggle("dark", t === "dark"), theme);
+    await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+    const r = await new AxeBuilder({ page }).include('[data-testid="confirm-dialog"]').analyze();
+    expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((t) => document.documentElement.classList.toggle("dark", t === "dark"), theme);
+    const r = await new AxeBuilder({ page }).include('[data-testid="draft-stale"]').analyze();
+    expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+  }
+});
