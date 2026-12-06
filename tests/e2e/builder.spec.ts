@@ -424,9 +424,18 @@ test("stale banner and its dialog: axe clean (light + dark), no scroll at 390 px
   }
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+  // each button also hovered. axe reads colours as rendered: after a theme
+  // switch or a hover, wait for the colour transitions to finish (CI once
+  // measured a half-way colour, contrast 2.75, that never stays on screen)
+  const settled = () => page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
   for (const theme of ["light", "dark"]) {
     await page.evaluate((t) => document.documentElement.classList.toggle("dark", t === "dark"), theme);
-    const r = await new AxeBuilder({ page }).include('[data-testid="draft-stale"]').analyze();
-    expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+    for (const hovered of [null, "draft-stale-load", "draft-stale-keep"]) {
+      if (hovered) await page.getByTestId(hovered).hover();
+      else await page.mouse.move(0, 0);
+      await settled();
+      const r = await new AxeBuilder({ page }).include('[data-testid="draft-stale"]').analyze();
+      expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical"), `${theme}, hovered: ${hovered}`).toEqual([]);
+    }
   }
 });
