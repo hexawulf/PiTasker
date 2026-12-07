@@ -14,7 +14,7 @@
 //   yearly    "every Jan 1 at 00:00"               → 0 0 1 1 *
 //   advanced  the raw five fields (+ macros, @reboot)
 // Pure: shared by the Builder UI and the unit/e2e tests.
-import { MACROS, parseCron, type ParsedField } from "./cron";
+import { parseCron, type ParsedField } from "./cron";
 
 export type WhenMode = "interval" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "advanced";
 
@@ -211,6 +211,3 @@ export function quietMinute(used: number[], every: number, max = 59): number | n
   }
   return null;
 }
-
-/** The macro list the Advanced mode offers (@reboot included; see MACROS). */
-export const WHEN_MACROS = Object.keys(MACROS);

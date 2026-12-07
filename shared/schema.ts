@@ -171,8 +171,6 @@ export const draftPutSchema = z
   })
   .strict();
 
-export type DraftDoc = z.infer<typeof draftDocSchema>;
-
 /** What GET /api/tasks returns per task: the row plus where it stands. */
 export type TaskView = Task & {
   runner: "cron" | "pitasker";

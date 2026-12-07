@@ -276,8 +276,3 @@ export function removeJob(doc: CrontabDoc, id: string | null | undefined, comman
   if (next.lines.length === 0) next.trailingNewline = false;
   return next;
 }
-
-/** Cron needs a final newline; any text PiTasker writes gets one. */
-export function withFinalNewline(text: string): string {
-  return text === "" || text.endsWith("\n") ? text : `${text}\n`;
-}
