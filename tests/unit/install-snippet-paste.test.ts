@@ -135,12 +135,16 @@ describe("the snippet's sh script", () => {
 
 // python3 (the pty driver) and bash are REQUIRED: without them these tests
 // fail, never skip (B3 review r2 #3). zsh — the operator's usual shell — runs
-// wherever it is installed; where it is not (CI's ubuntu image), its cases
-// show up as SKIPPED in the report, never silently absent.
+// wherever it is installed; where it is not, its cases show up as SKIPPED in
+// the report, never silently absent. CI installs zsh and sets
+// PITASKER_REQUIRE_ZSH=1, so there a missing zsh fails instead of skipping.
 describe("pasted into a real interactive shell", () => {
   it("has its tools: python3 (pty driver) and bash", () => {
     expect(has("python3"), "python3 is needed for the pty paste tests").toBe(true);
     expect(has("bash"), "bash is needed for the pty paste tests").toBe(true);
+    if (process.env.PITASKER_REQUIRE_ZSH === "1") {
+      expect(has("zsh"), "PITASKER_REQUIRE_ZSH=1 but zsh is not installed").toBe(true);
+    }
   });
   for (const shell of ["bash", "zsh"] as const) {
     describe.skipIf(shell === "zsh" && !has("zsh"))(shell, () => {

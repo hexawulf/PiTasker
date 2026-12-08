@@ -57,7 +57,15 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # The install snippet is pasted into zsh on the fleet; without it the
+      # 11 zsh paste tests skip here. PITASKER_REQUIRE_ZSH turns a missing
+      # zsh into a failure instead of a skip.
+      - name: Install zsh (snippet paste tests)
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zsh
+
       - name: Unit and database tests
+        env:
+          PITASKER_REQUIRE_ZSH: "1"
         run: npm test
 
       - name: Build client, server, and agent
