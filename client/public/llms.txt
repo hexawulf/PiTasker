@@ -1,0 +1,19 @@
+# PiTasker
+
+> PiTasker is a read-only web UI for the crontabs of a small Linux fleet. It shows every crontab and systemd timer on every host through read-only agents, and its Crontab Builder helps you write a new crontab with a schedule builder, lint and a 24-hour timeline.
+
+PiTasker never writes a crontab and never runs a job: it gives you the file, a hash-checked install snippet or a list of changes, and you install it yourself. The public demo shows sample data for a four-agent fleet and makes no API requests.
+
+## Docs
+- [Home](https://pitasker.dev/): overview and the project's own instance
+- [Demo](https://pitasker.dev/demo): synthetic fleet, no login, no API requests
+
+## Source
+- [PiTasker on GitHub](https://github.com/hexawulf/PiTasker): source code and releases (MIT)
+- [README](https://github.com/hexawulf/PiTasker#readme): features, install and configuration
+- [Changelog](https://github.com/hexawulf/PiTasker/blob/main/CHANGELOG.md): release history
+- [Security policy](https://github.com/hexawulf/PiTasker/blob/main/SECURITY.md): how to report a vulnerability
+- [Security audit](https://github.com/hexawulf/PiTasker/blob/main/docs/security/SECURITY_AUDIT_2026-11-29.md): latest published audit and its fixes
+
+## Optional
+- [0xwulf.dev](https://0xwulf.dev/): the author, 0xWulf, and other projects

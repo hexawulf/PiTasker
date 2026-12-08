@@ -1,4 +1,4 @@
-// /robots.txt and /sitemap.xml must be real files in the built client.
+// /robots.txt, /sitemap.xml and /llms.txt must be real files in the built client.
 // Vite copies client/public into dist/public as-is; Express serves that
 // directory before the SPA fallback, so a missing file used to return
 // index.html with 200.
@@ -30,6 +30,13 @@ describe("client crawl files", () => {
     expect(xml.trimEnd().endsWith("</urlset>")).toBe(true);
   });
 
+  it("llms.txt is a short summary with absolute links", () => {
+    const text = fs.readFileSync(path.resolve("client/public/llms.txt"), "utf8");
+    expect(text.startsWith("# PiTasker\n\n> ")).toBe(true);
+    expect(text).toContain("](https://pitasker.dev/demo)");
+    expect(text).not.toMatch(/\]\((?!https:\/\/)/);
+  });
+
   it("index.html has a canonical URL and a description", () => {
     const html = fs.readFileSync(path.resolve("client/index.html"), "utf8");
     expect(html).toContain('<link rel="canonical" href="https://pitasker.dev/" />');
@@ -46,6 +53,7 @@ describe("static crawl files are not the SPA", () => {
   beforeAll(() => {
     fs.copyFileSync(path.resolve("client/public/robots.txt"), path.join(tmp, "robots.txt"));
     fs.copyFileSync(path.resolve("client/public/sitemap.xml"), path.join(tmp, "sitemap.xml"));
+    fs.copyFileSync(path.resolve("client/public/llms.txt"), path.join(tmp, "llms.txt"));
     fs.writeFileSync(path.join(tmp, "index.html"), "<!doctype html><title>SPA</title>");
     const app = createApp({ sessionSecret: "seo-files-test-secret-0123456789", staticDir: tmp });
     server = app.listen(0);
@@ -63,6 +71,15 @@ describe("static crawl files are not the SPA", () => {
     expect(res.headers.get("content-type")).toMatch(/^text\/plain\b/);
     const body = await res.text();
     expect(body).toBe(ROBOTS);
+    expect(body).not.toContain("<!doctype");
+  });
+
+  it("serves /llms.txt as plain text", async () => {
+    const res = await fetch(`${base}/llms.txt`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^text\/plain\b/);
+    const body = await res.text();
+    expect(body.startsWith("# PiTasker\n")).toBe(true);
     expect(body).not.toContain("<!doctype");
   });
 
