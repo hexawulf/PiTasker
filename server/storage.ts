@@ -76,11 +76,6 @@ export class DatabaseStorage {
     return row;
   }
 
-  async deleteTask(id: number): Promise<boolean> {
-    const result = await db.delete(tasks).where(eq(tasks.id, id));
-    return (result.rowCount ?? 0) > 0;
-  }
-
   // ─── Runs ────────────────────────────────────────────────────────────────
 
   async createRun(taskId: number, trigger: "schedule" | "manual"): Promise<TaskRun> {
@@ -127,11 +122,6 @@ export class DatabaseStorage {
       });
     }
     return out;
-  }
-
-  async pruneRuns(taskId: number, keep = RUNS_KEEP): Promise<void> {
-    const keepIds = db.select({ id: taskRuns.id }).from(taskRuns).where(eq(taskRuns.taskId, taskId)).orderBy(desc(taskRuns.startedAt), desc(taskRuns.id)).limit(keep);
-    await db.delete(taskRuns).where(and(eq(taskRuns.taskId, taskId), sql`${taskRuns.id} NOT IN (${keepIds})`));
   }
 
   // ─── Builder drafts (4.0) ───────────────────────────────────────────────
