@@ -3,13 +3,26 @@
 All notable changes to PiTasker. Versions follow semver per phase
 (docs/plans/2.0.md): 2.0.0 = P1 + P2.
 
-## [Unreleased]
+## [4.0.3] — 2026-12-26
+
+Fixes for the Tasks draft warning, two dependency advisories and routine updates. No database migration and no new settings.
+
+### Security
+- `semver` 7.8.5 → 7.8.6 (GHSA-rfgr-cjwv-66j6, moderate: slow regular expression in range parsing) and `minimatch` 11.0.9 → 11.0.23 (GHSA-3924-r96c-gp9w, low). `npm audit --omit=dev`: 0 vulnerabilities.
 
 ### Fixed
 - **Tasks: the stale-draft warning was a dead end.** "The crontab changed on the node after this draft was loaded" asked you to reload the rows from the live file, but there was no button for it, and a page reload brought the same stale draft back from the hub. Its install snippet refuses on the node, so the only way out was *Discard draft*. The warning now has two buttons:
   - **Load the live file**: asks first (the draft's edits are lost), then drops the draft and loads the node's current rows.
   - **Keep my edits**: keeps the rows and moves the draft onto the node's current file, so the snippet checks against the right hash. The diff then shows everything installing would change, including undoing the change made on the node.
 - **Tasks: a failed *Discard draft* no longer looks like it worked.** Any error from the hub was treated as "already gone": the page showed the live rows, but the draft stayed on the hub and came back on reload. Now only a 404 counts as gone; any other failure says so, and the draft and its edits stay as they were.
+
+### Added
+- `/llms.txt` describes PiTasker for AI search and agents.
+
+### Changed
+- Routine updates: `firebase-admin` 14.7, the Firebase web SDK, the Radix UI components, React Query, Vite 8.4 and the test tools.
+- Removed code that nothing called, including two `storage` functions that deleted old task and run rows.
+- CI installs zsh, so the 11 zsh paste tests of the install snippet run there instead of being skipped.
 
 ## [4.0.2] — 2026-12-02
 
