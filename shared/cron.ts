@@ -114,14 +114,6 @@ export function isValidCron(expr: string): boolean {
   return parseCron(expr).ok;
 }
 
-/** The five-field form node-cron understands (macros expanded); null for @reboot/invalid. */
-export function toFiveFields(expr: string): string | null {
-  if (CONTROL_CHARS.test(expr)) return null;
-  const e = expr.trim();
-  if (e.startsWith("@")) return MACROS[e.toLowerCase()] ?? null;
-  return isValidCron(e) ? e.split(/[ \t]+/).join(" ") : null;
-}
-
 // ─── Time zones (Intl) ─────────────────────────────────────────────────────
 
 type Wall = { year: number; month: number; day: number; hour: number; minute: number; dow: number };
