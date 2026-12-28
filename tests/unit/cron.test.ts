@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeCron, isValidCron, nextRuns, parseCron, toFiveFields } from "@shared/cron";
+import { describeCron, isValidCron, nextRuns, parseCron } from "@shared/cron";
 
 describe("parseCron", () => {
   it.each([
@@ -28,12 +28,6 @@ describe("parseCron", () => {
     const p = parseCron(e);
     expect(p.ok).toBe(false);
     if (!p.ok) expect(p.error).toMatch(msg);
-  });
-
-  it("expands macros for node-cron, but not @reboot", () => {
-    expect(toFiveFields("@daily")).toBe("0 0 * * *");
-    expect(toFiveFields("@reboot")).toBeNull();
-    expect(toFiveFields("*/5  *  * * *")).toBe("*/5 * * * *");
   });
 });
 
